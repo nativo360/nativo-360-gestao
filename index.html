@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nativo 360 Gestão</title>
 <style>
-:root{--bg:#060a09;--card:#0d1512;--card2:#111c18;--line:#1e2e28;--teal:#12b5a5;--teal-d:#0a8a7d;--txt:#eef5f2;--mut:#9fb3ab;--red:#ff6b6b;--amber:#f5b942}
+:root{--bg:#080d0b;--card:#17231e;--card2:#1e2f28;--line:#335146;--teal:#12b5a5;--teal-d:#0a8a7d;--txt:#eef5f2;--mut:#b7c8bf;--red:#ff6b6b;--amber:#f5b942}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:86px}
 a{color:var(--teal)}
-header{position:sticky;top:0;z-index:20;background:rgba(6,10,9,.96);border-bottom:1px solid var(--line);padding:10px 14px}
+header{position:sticky;top:0;z-index:20;background:#0e1a15;border-bottom:2px solid var(--teal);padding:10px 14px}
 .logo{font-weight:900;font-style:italic;letter-spacing:.5px;font-size:22px}
 .logo b{color:var(--teal);font-style:italic}
 .logo small{display:block;font-style:normal;font-weight:600;letter-spacing:4px;font-size:10px;color:var(--mut)}
@@ -20,24 +20,25 @@ header{position:sticky;top:0;z-index:20;background:rgba(6,10,9,.96);border-botto
 .btn.danger{background:transparent;color:var(--red);border:1px solid var(--red)}
 .btn.sm{padding:8px 10px;font-size:13px;border-radius:9px}
 main{max-width:760px;margin:0 auto;padding:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
-.card h2{font-size:17px;margin-bottom:8px}
-.card h3{font-size:15px;margin:12px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.card h2{font-size:17px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.card h3{font-size:15px;margin:14px 0 8px;padding-top:12px;border-top:2px solid var(--line);color:var(--teal)}
+.card h3:first-of-type{border-top:0;padding-top:0}
 .mut{color:var(--mut);font-size:13px}
 .big{font-size:26px;font-weight:900}
 .teal{color:var(--teal)} .red{color:var(--red)} .amber{color:var(--amber)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tile{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px}
 .tile .n{font-size:22px;font-weight:900}
-.row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 10px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02);border-radius:8px;margin-bottom:6px}
 .row:last-child{border-bottom:0}
 .chip{display:inline-block;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:4px 9px;font-size:12px;margin:2px 3px 2px 0}
 .chip.on{background:var(--teal);color:#04211d;border-color:var(--teal);font-weight:700}
 .st{font-size:12px;font-weight:800;padding:3px 8px;border-radius:999px;background:var(--card2);border:1px solid var(--line)}
 .st.agendado{color:#9fb3ab}.st.captado{color:#7dd3fc}.st.editando{color:var(--amber)}.st.revisao{color:#f0abfc}.st.entregue{color:var(--teal)}
-input,select,textarea{width:100%;background:#0a100d;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:11px;margin:5px 0;font-size:15px}
+input,select,textarea{width:100%;background:#22332b;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:11px;margin:5px 0;font-size:15px}
 label{font-size:13px;color:var(--mut)}
-.tabs{position:fixed;bottom:0;left:0;right:0;background:#0a100d;border-top:1px solid var(--line);display:flex;overflow-x:auto;z-index:20}
+.tabs{position:fixed;bottom:0;left:0;right:0;background:#0e1a15;border-top:2px solid var(--teal);display:flex;overflow-x:auto;z-index:20}
 .tabs button{flex:1;min-width:64px;background:none;border:0;color:var(--mut);padding:10px 4px 12px;font-size:11px;cursor:pointer}
 .tabs button.on{color:var(--teal);font-weight:800}
 .tabs button span{display:block;font-size:19px}
@@ -51,7 +52,7 @@ td.r,th.r{text-align:right}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;z-index:50}
 .modal .sheet{background:var(--card);border-radius:18px 18px 0 0;width:100%;max-width:760px;max-height:88vh;overflow:auto;padding:16px}
 .login-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.login-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center;cursor:pointer}
+.login-card{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center;cursor:pointer}
 .login-card:hover{border-color:var(--teal)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .cal .d{background:var(--card2);border:1px solid var(--line);border-radius:8px;min-height:56px;padding:5px;font-size:12px;cursor:pointer}
@@ -59,7 +60,7 @@ td.r,th.r{text-align:right}
 .cal .d.sel{background:#123b35}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--teal);margin-right:2px}
 .kanban{display:grid;grid-auto-flow:column;grid-auto-columns:82%;gap:10px;overflow-x:auto}
-.kcol{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;min-height:200px}
+.kcol{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px;min-height:200px}
 @media(min-width:700px){.kanban{grid-auto-flow:row;grid-template-columns:repeat(5,1fr);grid-auto-columns:unset}}
 </style>
 </head>
