@@ -268,7 +268,7 @@ window.openJob = (id) => {
   <label>Tipo</label><select id="fType">${Object.entries(TYPE).map(([k, v]) => `<option value="${k}" ${k === j.type ? "selected" : ""}>${v}</option>`).join("")}</select>
   <label>Quem vai nesse trabalho</label><div>${S.members.map(m => `<label class="chip ${j.memberIds.includes(m.id) ? "on" : ""}"><input type="checkbox" class="fCrew" value="${m.id}" ${j.memberIds.includes(m.id) ? "checked" : ""} style="width:auto"> ${esc(m.name)}</label>`).join("")}</div>
   <label>Data</label><input type="date" id="fDate" value="${j.date}">
-  <label>Hora (digita, ex.: 10:00)</label><input type="text" inputmode="numeric" id="fTime" placeholder="10:00" maxlength="5" value="${j.time || ""}">
+  <label>Hora</label><div style="display:flex;gap:8px"><input type="text" inputmode="numeric" id="fTime" placeholder="10:00" maxlength="5" value="${j.time || ""}" style="flex:1"><button type="button" class="btn ghost" onclick="openTimePicker()">🕐 Relógio</button></div>
   <label>Local</label><input id="fLoc" value="${esc(j.location || "")}">
   <label>Roteiro do dia (link do PDF no Drive)</label><input id="fScript" type="url" placeholder="Cola o link do Drive aqui" value="${esc(j.scriptUrl || "")}">
   <label>Observações</label><textarea id="fNotes">${esc(j.notes || "")}</textarea>
@@ -538,3 +538,27 @@ function normTime(v) {
   if (h > 23 || m > 59) return null;
   return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
 }
+
+let pickH = 10, pickM = 0;
+window.openTimePicker = () => {
+  const cur = normTime($("#fTime").value);
+  if (cur) { pickH = +cur.slice(0, 2); pickM = +cur.slice(3, 5); }
+  drawTimePicker();
+};
+function drawTimePicker() {
+  const hours = Array.from({length: 24}, (_, h) => `<button class="${h === pickH ? "on" : ""}" onclick="pickH=${h};drawTimePicker()">${String(h).padStart(2, "0")}</button>`).join("");
+  const mins = [0, 15, 30, 45].map(m => `<button class="${m === pickM ? "on" : ""}" onclick="pickM=${m};drawTimePicker()">${String(m).padStart(2, "0")}</button>`).join("");
+  $("#picker").innerHTML = `<div class="picker" onclick="if(event.target===this)closeTimePicker()"><div class="sheet">
+    <h2 style="text-align:center;font-size:34px">${String(pickH).padStart(2, "0")}:${String(pickM).padStart(2, "0")}</h2>
+    <label>Hora</label><div class="hgrid">${hours}</div>
+    <label>Minutos</label><div class="mgrid">${mins}</div>
+    <button class="btn" style="width:100%;margin-top:16px" onclick="confirmTimePicker()">Definir ${String(pickH).padStart(2, "0")}:${String(pickM).padStart(2, "0")}</button>
+    <button class="btn ghost" style="width:100%;margin-top:8px" onclick="closeTimePicker()">Cancelar</button>
+  </div></div>`;
+}
+window.drawTimePicker = drawTimePicker;
+window.closeTimePicker = () => { $("#picker").innerHTML = ""; };
+window.confirmTimePicker = () => {
+  $("#fTime").value = String(pickH).padStart(2, "0") + ":" + String(pickM).padStart(2, "0");
+  closeTimePicker();
+};

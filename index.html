@@ -58,6 +58,7 @@ td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left}
 td.r,th.r{text-align:right}
 .banner{background:#3a2b00;border:1px solid var(--amber);color:#ffe1a1;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13px}
 .warn{background:#3a0d0d;border:1px solid var(--red);color:#ffb3b3;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13px}
+.picker{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;align-items:flex-end;justify-content:center;z-index:60}.picker .sheet{background:var(--card);border-radius:18px 18px 0 0;width:100%;max-width:520px;max-height:88vh;overflow:auto;padding:16px}.hgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.hgrid button,.mgrid button{padding:12px 0;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--txt);font-weight:800;font-size:16px}.hgrid button.on,.mgrid button.on{background:var(--teal);color:#04211d}.mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;z-index:50}
 .modal .sheet{background:var(--card);border-radius:18px 18px 0 0;width:100%;max-width:760px;max-height:88vh;overflow:auto;padding:16px}
 .login-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -81,7 +82,8 @@ td.r,th.r{text-align:right}
 <main id="app"><p class="mut">Carregando…</p></main>
 <nav class="tabs" id="tabs"></nav>
 <div id="modal"></div>
-<script type="module" src="./app.js?v=20261211-0758"></script>
+<div id="picker"></div>
+<script type="module" src="./app.js?v=20261211-0800"></script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{})}</script>
 </body>
 </html>
