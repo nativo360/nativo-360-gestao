@@ -165,7 +165,7 @@ function jobRow(j, big) {
   const c = clientById(j.clientId);
   return `<div class="row" onclick="openJobDetails(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
   <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
-  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div>${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a>` : ""}</div>
+  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div>${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a> <button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">Trocar</button>` : `<button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}</div>
   <div>${j.status !== "entregue" ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(j.status) + 1]] || ""} →</button>` : ""}</div></div>`;
 }
 window.moveJob = async (id, dir) => {
@@ -231,6 +231,21 @@ function renderQuadro() {
 }
 
 // ---------- jobs ----------
+window.openScript = (id) => {
+  const j = S.jobs.find(x => x.id === id); if (!j) return;
+  openModal(`<h2>Roteiro — ${esc(j.title)}</h2>
+  <p class="mut">Cola o link de compartilhamento do PDF no Drive (Compartilhar → Copiar link). Salvar aqui mexe só no roteiro, não altera o trabalho.</p>
+  <label>Link do roteiro no Drive</label><input id="sUrl" type="text" inputmode="url" placeholder="Cola o link do Drive aqui" value="${esc(j.scriptUrl || "")}">
+  <button class="btn" style="width:100%;margin-top:10px" onclick="saveScript(${j.id})">Salvar roteiro</button>
+  <button class="btn ghost" style="width:100%;margin-top:8px" onclick="closeModal()">Cancelar</button>`);
+};
+window.saveScript = async (id) => {
+  let url = $("#sUrl").value.trim();
+  if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
+  await updateDoc(doc(db, "jobs", String(id)), { scriptUrl: url || null });
+  const j = S.jobs.find(x => x.id === id); if (j) j.scriptUrl = url || null;
+  closeModal(); render();
+};
 window.openJobDetails = (id) => {
   const j = S.jobs.find(x => x.id === id); if (!j) return;
   const c = clientById(j.clientId);
