@@ -165,7 +165,7 @@ function jobRow(j, big) {
   const c = clientById(j.clientId);
   return `<div class="row" onclick="openJob(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
   <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
-  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>
+  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div>${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a>` : ""}</div>
   <div>${j.status !== "entregue" ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(j.status) + 1]] || ""} →</button>` : ""}</div></div>`;
 }
 window.moveJob = async (id, dir) => {
@@ -232,7 +232,7 @@ function renderQuadro() {
 
 // ---------- jobs ----------
 window.openJob = (id) => {
-  const j = id ? S.jobs.find(x => x.id === id) : { title: "", clientId: S.clients[0]?.id, memberIds: [viewer.id], type: "captacao", status: "agendado", date: todayStr(), time: "", location: "", notes: "" };
+  const j = id ? S.jobs.find(x => x.id === id) : { title: "", clientId: S.clients[0]?.id, memberIds: [viewer.id], type: "captacao", status: "agendado", date: todayStr(), time: "", location: "", notes: "", scriptUrl: "" };
   if (!j) return;
   openModal(`<h2>${id ? "Editar trabalho" : "Novo trabalho"}</h2>
   <label>Título</label><input id="fTitle" value="${esc(j.title)}">
@@ -242,6 +242,7 @@ window.openJob = (id) => {
   <label>Data</label><input type="date" id="fDate" value="${j.date}">
   <label>Hora</label><input type="time" id="fTime" value="${j.time || ""}">
   <label>Local</label><input id="fLoc" value="${esc(j.location || "")}">
+  <label>Roteiro do dia (link do PDF no Drive)</label><input id="fScript" type="url" placeholder="Cola o link do Drive aqui" value="${esc(j.scriptUrl || "")}">
   <label>Observações</label><textarea id="fNotes">${esc(j.notes || "")}</textarea>
   <button class="btn" style="width:100%" onclick="saveJob(${id || 0})">Salvar</button>
   ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir trabalho</button>` : ""}`);
@@ -250,7 +251,7 @@ window.saveJob = async (id) => {
   const crew = [...document.querySelectorAll(".fCrew:checked")].map(x => +x.value);
   if (!crew.length) return alert("Escolhe pelo menos uma pessoa.");
   if (!isAdmin() && !crew.includes(viewer.id)) return alert("Tu só podes criar trabalhos em que tu participas.");
-  const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: $("#fTime").value, location: $("#fLoc").value, notes: $("#fNotes").value || null };
+  const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: $("#fTime").value, location: $("#fLoc").value, notes: $("#fNotes").value || null, scriptUrl: $("#fScript").value.trim() || null };
   if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
   else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); S.jobs.push({ id: nid, ...data, status: "agendado" }); }
   closeModal(); render();
