@@ -268,7 +268,7 @@ window.openJob = (id) => {
   <label>Tipo</label><select id="fType">${Object.entries(TYPE).map(([k, v]) => `<option value="${k}" ${k === j.type ? "selected" : ""}>${v}</option>`).join("")}</select>
   <label>Quem vai nesse trabalho</label><div>${S.members.map(m => `<label class="chip ${j.memberIds.includes(m.id) ? "on" : ""}"><input type="checkbox" class="fCrew" value="${m.id}" ${j.memberIds.includes(m.id) ? "checked" : ""} style="width:auto"> ${esc(m.name)}</label>`).join("")}</div>
   <label>Data</label><input type="date" id="fDate" value="${j.date}">
-  <label>Hora</label><input type="time" id="fTime" value="${j.time || ""}">
+  <label>Hora (digita, ex.: 10:00)</label><input type="text" inputmode="numeric" id="fTime" placeholder="10:00" maxlength="5" value="${j.time || ""}">
   <label>Local</label><input id="fLoc" value="${esc(j.location || "")}">
   <label>Roteiro do dia (link do PDF no Drive)</label><input id="fScript" type="url" placeholder="Cola o link do Drive aqui" value="${esc(j.scriptUrl || "")}">
   <label>Observações</label><textarea id="fNotes">${esc(j.notes || "")}</textarea>
@@ -279,7 +279,8 @@ window.saveJob = async (id) => {
   const crew = [...document.querySelectorAll(".fCrew:checked")].map(x => +x.value);
   if (!crew.length) return alert("Escolhe pelo menos uma pessoa.");
   if (!isAdmin() && !crew.includes(viewer.id)) return alert("Tu só podes criar trabalhos em que tu participas.");
-  const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: $("#fTime").value, location: $("#fLoc").value, notes: $("#fNotes").value || null, scriptUrl: $("#fScript").value.trim() || null };
+  if ($("#fTime").value.trim() && !normTime($("#fTime").value)) return alert("Hora inválida. Digita no formato 10:00.");
+  const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: normTime($("#fTime").value), location: $("#fLoc").value, notes: $("#fNotes").value || null, scriptUrl: $("#fScript").value.trim() || null };
   try {
     if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
     else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); S.jobs.push({ id: nid, ...data, status: "agendado" }); }
@@ -528,3 +529,12 @@ document.addEventListener("visibilitychange", async () => {
     try { await loadAll(); render(); } catch (e) { console.warn(e); }
   }
 });
+
+function normTime(v) {
+  const d = String(v || "").replace(/\D/g, "");
+  if (!d) return "";
+  if (d.length < 3 || d.length > 4) return null;
+  const h = +d.slice(0, d.length - 2), m = +d.slice(-2);
+  if (h > 23 || m > 59) return null;
+  return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+}
