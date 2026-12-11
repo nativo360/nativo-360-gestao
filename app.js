@@ -289,7 +289,7 @@ window.saveJob = async (id) => {
   const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: normTime($("#fTime").value), location: $("#fLoc").value, notes: $("#fNotes").value || null, scriptUrl: $("#fScript").value.trim() || null };
   try {
     if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
-    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); S.jobs.push({ id: nid, ...data, status: "agendado" }); }
+    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); upsert(S.jobs, { id: nid, ...data, status: "agendado" }); }
   } catch (e) {
     alert("Não salvou. Verifica tua internet, fecha e abre o app pelo Chrome ou Safari (não de dentro do WhatsApp) e tenta de novo. Erro: " + (e.code || e.message));
     return;
@@ -432,7 +432,8 @@ function renderClientes() {
     const myPay = workers[0];
     return `<div class="card"><div class="row"><span><b>${esc(c.name)}</b></span>${admin ? `<b>${BRL(total)}/mês</b>` : (myPay ? `<b class="amber">${BRL(myPay.amountCents)}</b>` : "")}</div>
     ${svcs.map(cs => `<span class="chip">${esc(S.catalog.find(s => s.id === cs.serviceId)?.name || "?")}${admin ? ` · ${cs.monthlyCents != null ? BRL(cs.monthlyCents) : "sem valor"}` : ""} · ${cs.isRecurring ? "Recorrente" : "Única vez" + (cs.month ? " " + cs.month : "")}</span>`).join("") || '<p class="mut">Sem serviços marcados.</p>'}
-    <h3>${admin ? "Quem trabalha" : "Meu trabalho aqui"}</h3>${workers.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(p.role || "")}</span><b>${BRL(p.amountCents)}</b></div>`).join("") || '<p class="mut">Ninguém definido.</p>'}
+    ${svcs.some(cs => !cs.isRecurring) ? '<p class="mut">Serviço único: os sócios dividem o lucro líquido em partes iguais.</p>' : ""}
+    <details><summary style="cursor:pointer;font-weight:800;color:var(--teal);margin:8px 0">${admin ? "Quem ganha algo aqui (opcional)" : "Meu trabalho aqui"}</summary>${workers.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(p.role || "")}</span><b>${BRL(p.amountCents)}</b></div>`).join("") || '<p class="mut">Ninguém definido.</p>'}</details>
     ${(() => { const pr = S.jobs.filter(j => j.type === "projeto" && j.clientId === c.id && (admin || j.memberIds.includes(viewer.id))); return pr.length ? `<h3>Projetos</h3>${pr.map(j => `<div class="row"><span>🚀 ${esc(j.title)} · ${esc(j.kind || "")}</span><b>${j.progress || 0}% · ${j.date.split("-").reverse().join("/")}</b></div>`).join("")}` : ""; })()}
     ${admin ? `<button class="btn sm ghost" onclick="openClientServices(${c.id})">Serviços</button> <button class="btn sm ghost" onclick="openClientPayment(${c.id})">+ Equipe</button> <button class="btn sm ghost" onclick="openProjectFor(${c.id})">+ Projeto</button>` : ""}</div>`;
   }).join("") || '<div class="card"><p class="mut">Nenhum cliente ligado a ti ainda.</p></div>'}`;
@@ -459,7 +460,7 @@ window.saveClientServices = async cid => {
     if (v === "" || v == null) { if (cs) { await delDoc("clientServices", cs.id); S.clientServices = S.clientServices.filter(x => x.id !== cs.id); } continue; }
     const data = { clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: $("#csT_" + s.id).value === "rec", month: $("#csT_" + s.id).value === "rec" ? null : $("#csM_" + s.id).value };
     if (cs) { await updateDoc(doc(db, "clientServices", String(cs.id)), data); Object.assign(cs, data); }
-    else { const nid = nextId(S.clientServices); await putDoc("clientServices", nid, { id: nid, ...data }); S.clientServices.push({ id: nid, ...data }); }
+    else { const nid = nextId(S.clientServices); await putDoc("clientServices", nid, { id: nid, ...data }); upsert(S.clientServices, { id: nid, ...data }); }
   }
   await ensureProjectsForClient(cid);
   closeModal(); render();
@@ -478,7 +479,7 @@ window.saveClientPayment = async cid => {
   const ex = S.payments.find(p => p.clientId === cid && p.memberId === mid);
   const data = { clientId: cid, memberId: mid, role, amountCents: money($("#cpVal").value), dueDate: $("#cpDate").value };
   if (ex) { await updateDoc(doc(db, "clientPayments", String(ex.id)), data); Object.assign(ex, data); }
-  else { const nid = nextId(S.payments); await putDoc("clientPayments", nid, { id: nid, ...data }); S.payments.push({ id: nid, ...data }); }
+  else { const nid = nextId(S.payments); await putDoc("clientPayments", nid, { id: nid, ...data }); upsert(S.payments, { id: nid, ...data }); }
   closeModal(); render();
 };
 window.openRegisterClient = () => {
@@ -495,9 +496,9 @@ window.openRegisterClient = () => {
 };
 window.saveRegisterClient = async () => {
   const name = $("#rcName").value.trim(); if (!name) return alert("Nome da empresa.");
-  const cid = nextId(S.clients); await putDoc("clients", cid, { id: cid, name }); S.clients.push({ id: cid, name });
-  for (const s of S.catalog) { const v = $("#rc_" + s.id).value; if (v !== "") { const rec = $("#rcT_" + s.id).value === "rec"; const nid = nextId(S.clientServices); const cs = { id: nid, clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: rec, month: rec ? null : month }; await putDoc("clientServices", nid, cs); S.clientServices.push(cs); } }
-  for (const m of S.members) { if (document.querySelector(`.rcM[value="${m.id}"]`).checked) { const nid = nextId(S.payments); const data = { id: nid, clientId: cid, memberId: m.id, role: null, amountCents: money($("#rcV_" + m.id).value), dueDate: $("#rcDate").value }; await putDoc("clientPayments", nid, data); S.payments.push(data); } }
+  const cid = nextId(S.clients); await putDoc("clients", cid, { id: cid, name }); upsert(S.clients, { id: cid, name });
+  for (const s of S.catalog) { const v = $("#rc_" + s.id).value; if (v !== "") { const rec = $("#rcT_" + s.id).value === "rec"; const nid = nextId(S.clientServices); const cs = { id: nid, clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: rec, month: rec ? null : month }; await putDoc("clientServices", nid, cs); upsert(S.clientServices, cs); } }
+  for (const m of S.members) { if (document.querySelector(`.rcM[value="${m.id}"]`).checked) { const nid = nextId(S.payments); const data = { id: nid, clientId: cid, memberId: m.id, role: null, amountCents: money($("#rcV_" + m.id).value), dueDate: $("#rcDate").value }; await putDoc("clientPayments", nid, data); upsert(S.payments, data); } }
   await ensureProjectsForClient(cid);
   closeModal(); render();
 };
@@ -592,7 +593,7 @@ function startRealtime() {
   let first = RT_COLS.length;
   for (const [col, key] of RT_COLS) {
     onSnapshot(collection(db, col), (snap) => {
-      const rows = snap.docs.map(d => ({ _doc: d.id, ...d.data() }));
+      const rows = [...new Map(snap.docs.map(d => { const r = { _doc: d.id, ...d.data() }; return [r.id ?? r._doc, r]; })).values()];
       if (key === "paymentMonths" || key === "expenseMonths") S[key] = Object.fromEntries(rows.map(x => [x._doc, x]));
       else if (key === "members") S.members = rows.sort((a, b) => a.id - b.id);
       else if (key === "clients") S.clients = rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -691,7 +692,7 @@ window.saveProject = async (id) => {
   const data = { title: $("#pTitle").value.trim(), clientId: +$("#pClient").value, memberIds: crew, type: "projeto", kind: $("#pKind").value, date: $("#pDate").value, time: "", location: "", projStatus: $("#pStatus").value, progress: Math.max(0, Math.min(100, +$("#pProgress").value || 0)), nextStep: $("#pNext").value.trim(), link: $("#pLink").value.trim(), notes: $("#pNotes").value || null, status: "agendado", scriptUrl: null };
   try {
     if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
-    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, data); S.jobs.push({ id: nid, ...data }); }
+    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, data); upsert(S.jobs, { id: nid, ...data }); }
   } catch (e) { return alert("Não salvou. Verifica tua internet e tenta de novo. Erro: " + (e.code || e.message)); }
   window.__lastSave = Date.now(); closeModal(); render();
 };
@@ -751,7 +752,7 @@ window.saveLead = async (id) => {
   const data = { title: $("#lTitle").value.trim(), contactName: $("#lContact").value.trim(), phone: $("#lPhone").value.trim(), interest: $("#lInterest").value.trim(), valueCents: money($("#lValue").value), stage: $("#lStage").value, date: $("#lDate").value, nextStep: $("#lNext").value.trim(), memberIds: crew, type: "lead", clientId: 0, time: "", location: "", notes: $("#lNotes").value || null, status: "agendado", scriptUrl: null };
   try {
     if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
-    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, data); S.jobs.push({ id: nid, ...data }); }
+    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, data); upsert(S.jobs, { id: nid, ...data }); }
   } catch (e) { return alert("Não salvou. Verifica tua internet e tenta de novo. Erro: " + (e.code || e.message)); }
   window.__lastSave = Date.now(); closeModal(); render();
 };
@@ -791,7 +792,7 @@ window.leadToClient = async (id) => {
   try {
     const nid = nextId(S.clients);
     const client = { id: nid, name: j.title };
-    await putDoc("clients", nid, client); S.clients.push(client);
+    await putDoc("clients", nid, client); upsert(S.clients, client);
     await updateDoc(doc(db, "jobs", String(id)), { convertedClientId: nid });
     j.convertedClientId = nid;
     alert("Cliente criado ✓ Agora marca os serviços dele na aba Clientes — os virtuais aparecem em Projetos pra criar com um toque.");
@@ -812,6 +813,8 @@ async function ensureProjectsForClient(cid) {
     const deadline = new Date(y, mo, 0).toISOString().slice(0, 10);
     const nid = nextId(S.jobs);
     const proj = { id: nid, title: kind + " — " + (clientById(cid)?.name || ""), clientId: cid, memberIds: workers.length ? workers : [viewer.id], type: "projeto", kind, date: deadline, time: "", location: "", projStatus: "nao_comecou", progress: 0, nextStep: "Confirmar prazo e responsável", link: "", notes: "Criado automaticamente do cadastro do cliente (serviço de única vez).", status: "agendado", scriptUrl: null };
-    await putDoc("jobs", nid, proj); S.jobs.push(proj);
+    await putDoc("jobs", nid, proj); upsert(S.jobs, proj);
   }
 }
+
+function upsert(arr, item) { const i = arr.findIndex(x => x.id === item.id); if (i >= 0) arr[i] = item; else arr.push(item); }
