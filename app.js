@@ -280,8 +280,13 @@ window.saveJob = async (id) => {
   if (!crew.length) return alert("Escolhe pelo menos uma pessoa.");
   if (!isAdmin() && !crew.includes(viewer.id)) return alert("Tu só podes criar trabalhos em que tu participas.");
   const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: $("#fTime").value, location: $("#fLoc").value, notes: $("#fNotes").value || null, scriptUrl: $("#fScript").value.trim() || null };
-  if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
-  else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); S.jobs.push({ id: nid, ...data, status: "agendado" }); }
+  try {
+    if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
+    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); S.jobs.push({ id: nid, ...data, status: "agendado" }); }
+  } catch (e) {
+    alert("Não salvou. Verifica tua internet, fecha e abre o app pelo Chrome ou Safari (não de dentro do WhatsApp) e tenta de novo. Erro: " + (e.code || e.message));
+    return;
+  }
   closeModal(); render();
 };
 window.delJob = async id => { if (!confirm("Excluir este trabalho?")) return; await delDoc("jobs", id); S.jobs = S.jobs.filter(x => x.id !== id); closeModal(); render(); };
@@ -517,3 +522,9 @@ window.seedFromFile = seedFromFile;
   if (s) { const m = memberById(s.memberId); if (m) viewer = m; }
   render();
 })();
+
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && viewer && !$("#modal").innerHTML) {
+    try { await loadAll(); render(); } catch (e) { console.warn(e); }
+  }
+});
