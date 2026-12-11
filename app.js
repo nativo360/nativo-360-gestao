@@ -447,6 +447,7 @@ window.saveClientServices = async cid => {
     if (cs) { await updateDoc(doc(db, "clientServices", String(cs.id)), data); Object.assign(cs, data); }
     else { const nid = nextId(S.clientServices); await putDoc("clientServices", nid, { id: nid, ...data }); S.clientServices.push({ id: nid, ...data }); }
   }
+  await ensureProjectsForClient(cid);
   closeModal(); render();
 };
 window.openClientPayment = cid => {
@@ -471,7 +472,8 @@ window.openRegisterClient = () => {
   openModal(`<h2>Novo cliente — cadastro completo</h2>
   <label>Nome da empresa</label><input id="rcName">
   <label>Serviços (valor mensal em R$ — deixa vazio pra só marcar)</label>
-  ${S.catalog.map(s => `<div class="row"><span>${esc(s.name)}</span><input type="number" step="0.01" id="rc_${s.id}" style="width:120px;display:inline-block" placeholder="R$"></div>`).join("")}
+  ${S.catalog.map(s => `<div class="row"><span>${esc(s.name)}</span><span><input type="number" step="0.01" id="rc_${s.id}" style="width:100px;display:inline-block" placeholder="R$"> <select id="rcT_${s.id}" style="width:125px;display:inline-block"><option value="rec">Recorrente</option><option value="one">Única vez</option></select></span></div>`).join("")}
+  <p class="mut">Serviço virtual de única vez (Google, Site...) já nasce como projeto na aba Projetos, com prazo e andamento.</p>
   <label>Quem vai trabalhar nela</label>
   ${S.members.map(m => `<div class="row"><span><input type="checkbox" class="rcM" value="${m.id}" style="width:auto"> ${esc(m.name)}</span><input type="number" step="0.01" id="rcV_${m.id}" style="width:110px;display:inline-block" placeholder="R$ ganha"></div>`).join("")}
   <label>Data prevista de pagamento</label><input id="rcDate" type="date" value="${todayStr()}">
@@ -480,8 +482,9 @@ window.openRegisterClient = () => {
 window.saveRegisterClient = async () => {
   const name = $("#rcName").value.trim(); if (!name) return alert("Nome da empresa.");
   const cid = nextId(S.clients); await putDoc("clients", cid, { id: cid, name }); S.clients.push({ id: cid, name });
-  for (const s of S.catalog) { const v = $("#rc_" + s.id).value; if (v !== "") { const nid = nextId(S.clientServices); await putDoc("clientServices", nid, { id: nid, clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: true, month: null }); S.clientServices.push({ id: nid, clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: true, month: null }); } }
+  for (const s of S.catalog) { const v = $("#rc_" + s.id).value; if (v !== "") { const rec = $("#rcT_" + s.id).value === "rec"; const nid = nextId(S.clientServices); const cs = { id: nid, clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: rec, month: rec ? null : month }; await putDoc("clientServices", nid, cs); S.clientServices.push(cs); } }
   for (const m of S.members) { if (document.querySelector(`.rcM[value="${m.id}"]`).checked) { const nid = nextId(S.payments); const data = { id: nid, clientId: cid, memberId: m.id, role: null, amountCents: money($("#rcV_" + m.id).value), dueDate: $("#rcDate").value }; await putDoc("clientPayments", nid, data); S.payments.push(data); } }
+  await ensureProjectsForClient(cid);
   closeModal(); render();
 };
 
@@ -780,3 +783,20 @@ window.leadToClient = async (id) => {
   } catch (e) { return alert("Não salvou. Erro: " + (e.code || e.message)); }
   window.__lastSave = Date.now(); render();
 };
+
+// serviço virtual de única vez no cadastro do cliente nasce como projeto, automaticamente
+async function ensureProjectsForClient(cid) {
+  for (const cs of S.clientServices.filter(x => x.clientId === cid && !x.isRecurring)) {
+    const name = S.catalog.find(s => s.id === cs.serviceId)?.name;
+    const kind = VIRTUAL_KINDS[name];
+    if (!kind) continue;
+    if (S.jobs.some(j => j.type === "projeto" && j.clientId === cid && j.kind === kind)) continue;
+    const workers = S.payments.filter(p => p.clientId === cid).map(p => p.memberId);
+    const m = cs.month || month;
+    const [y, mo] = m.split("-").map(Number);
+    const deadline = new Date(y, mo, 0).toISOString().slice(0, 10);
+    const nid = nextId(S.jobs);
+    const proj = { id: nid, title: kind + " — " + (clientById(cid)?.name || ""), clientId: cid, memberIds: workers.length ? workers : [viewer.id], type: "projeto", kind, date: deadline, time: "", location: "", projStatus: "nao_comecou", progress: 0, nextStep: "Confirmar prazo e responsável", link: "", notes: "Criado automaticamente do cadastro do cliente (serviço de única vez).", status: "agendado", scriptUrl: null };
+    await putDoc("jobs", nid, proj); S.jobs.push(proj);
+  }
+}
