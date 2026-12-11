@@ -15,12 +15,13 @@ header{position:sticky;top:0;z-index:20;background:#0e1a15;border-bottom:2px sol
 .logo small{display:block;font-style:normal;font-weight:600;letter-spacing:4px;font-size:10px;color:var(--mut)}
 .who{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;flex-wrap:wrap}
 .pill{border:1px solid var(--teal);color:var(--teal);border-radius:999px;padding:4px 10px;font-size:12px;background:transparent;cursor:pointer}
-.btn{background:var(--teal);color:#04211d;border:0;border-radius:12px;padding:12px 16px;font-weight:800;cursor:pointer;font-size:15px}
+.btn{background:linear-gradient(180deg,#17c9b4,#0a8a7d);color:#04211d;border:0;border-radius:12px;padding:12px 16px;font-weight:800;cursor:pointer;font-size:15px;box-shadow:0 4px 0 #06584f,0 6px 12px rgba(0,0,0,.45)}
+.btn:active{transform:translateY(2px);box-shadow:0 2px 0 #06584f}
 .btn.ghost{background:transparent;color:var(--teal);border:1px solid var(--teal)}
 .btn.danger{background:transparent;color:var(--red);border:1px solid var(--red)}
 .btn.sm{padding:8px 10px;font-size:13px;border-radius:9px}
 main{max-width:760px;margin:0 auto;padding:14px}
-.card{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:16px;padding:14px;margin-bottom:14px;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.card{background:linear-gradient(180deg,#1b2b24,#15211c);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:16px;padding:14px;margin-bottom:14px;box-shadow:0 6px 14px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.08) inset,0 -2px 0 rgba(0,0,0,.3) inset;transform:translateZ(0)}
 .card h2{font-size:17px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .card h3{font-size:15px;margin:14px 0 8px;padding-top:12px;border-top:2px solid var(--line);color:var(--teal)}
 .card h3:first-of-type{border-top:0;padding-top:0}
@@ -28,7 +29,7 @@ main{max-width:760px;margin:0 auto;padding:14px}
 .big{font-size:26px;font-weight:900}
 .teal{color:var(--teal)} .red{color:var(--red)} .amber{color:var(--amber)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.tile{background:linear-gradient(135deg,#1e5a50,#1e2f28);border:1px solid var(--teal);border-radius:14px;padding:12px}
+.tile{background:linear-gradient(160deg,#1e7a6e,#1e2f28 60%);border:1px solid var(--teal);border-radius:14px;padding:12px;box-shadow:0 5px 12px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.15) inset}
 .tile .n{font-size:22px;font-weight:900}
 .row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 10px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02);border-radius:8px;margin-bottom:6px}
 .row:last-child{border-bottom:0}
@@ -52,7 +53,7 @@ td.r,th.r{text-align:right}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;z-index:50}
 .modal .sheet{background:var(--card);border-radius:18px 18px 0 0;width:100%;max-width:760px;max-height:88vh;overflow:auto;padding:16px}
 .login-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.login-card{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center;cursor:pointer}
+.login-card{background:linear-gradient(180deg,#22382e,#17231e);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center;cursor:pointer;box-shadow:0 5px 12px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.08) inset}
 .login-card:hover{border-color:var(--teal)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .cal .d{background:var(--card2);border:1px solid var(--line);border-radius:8px;min-height:56px;padding:5px;font-size:12px;cursor:pointer}
