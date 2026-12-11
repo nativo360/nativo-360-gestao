@@ -91,7 +91,9 @@ async function doLogin(memberId, pw) {
   const m = memberById(memberId); if (!m) return "Usuário não encontrado.";
   const hash = await hashPw(memberId, pw);
   if (m.passwordHash ? m.passwordHash !== hash : pw !== DEFAULT_PASSWORD) return "Senha incorreta.";
-  viewer = m; saveSession({ memberId }); tab = "inicio"; render(); return null;
+  viewer = m; saveSession({ memberId }); tab = "inicio"; render();
+  if (m.mustChangePassword || !m.passwordHash) openPw(true);
+  return null;
 }
 async function doChangePassword(cur, nw) {
   const hash = await hashPw(viewer.id, cur);
@@ -124,11 +126,11 @@ function render() {
   const who = $("#who"), tabs = $("#tabs"), app = $("#app");
   if (!viewer) {
     who.innerHTML = ""; tabs.innerHTML = "";
-    app.innerHTML = `<div class="card"><h2>Quem é você?</h2><p class="mut">Escolhe teu nome e digita tua senha. Senha inicial: 123456 — troca depois de entrar.</p>
+    app.innerHTML = `<div class="card"><h2>Quem é você?</h2><p class="mut">Escolhe teu nome e digita tua senha.</p>
     ${!authOk ? `<div class="banner">Login anônimo do Firebase ainda não está liberado — se der erro ao carregar, ativa “Anonymous” em Authentication no console do Firebase.</div>` : ""}
-    <div class="login-grid">${S.members.map(m => `<div class="login-card" onclick="pickMember(${m.id})"><div class="big" style="color:var(--teal)">${esc(m.name[0])}</div><b>${esc(m.name)}</b><div class="mut">${esc((m.services || []).join(" · "))}</div>${m.mustChangePassword ? `<div class="mut">senha inicial 123456</div>` : ""}</div>`).join("")}</div>
+    <div class="login-grid">${S.members.map(m => `<div class="login-card" onclick="pickMember(${m.id})"><div class="big" style="color:var(--teal)">${esc(m.name[0])}</div><b>${esc(m.name)}</b><div class="mut">${esc((m.services || []).join(" · "))}</div>${m.mustChangePassword ? `<div class="mut">trocar a senha</div>` : ""}</div>`).join("")}</div>
     <div id="loginForm"></div>
-    ${S.members.length === 0 ? `<div class="banner">Banco vazio — é a primeira vez aqui.</div><button class="btn" onclick="seedFromFile()">Importar dados do Muse (6 usuários, 8 clientes, trabalhos e financeiro)</button><p class="mut">Depois da importação, entra como Sales com a senha 123456.</p>` : ""}</div>`;
+    ${S.members.length === 0 ? `<div class="banner">Banco vazio — é a primeira vez aqui.</div><button class="btn" onclick="seedFromFile()">Importar dados do Muse (6 usuários, 8 clientes, trabalhos e financeiro)</button><p class="mut">Depois da importação, entra como Sales.</p>` : ""}</div>`;
     return;
   }
   who.innerHTML = `Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="enableNotify()">🔔 Avisos</button> <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
@@ -149,12 +151,14 @@ window.submitLogin = async id => {
   const err = await doLogin(id, $("#pw").value);
   if (err) $("#loginErr").textContent = err;
 };
-window.openPw = () => {
-  openModal(`<h2>Minha senha</h2><p class="mut">Troca tua senha. A senha atual continua valendo nos outros aparelhos até tu trocar.</p>
+window.openPw = (forced) => {
+  openModal(`<h2>${forced ? "🔒 Troca tua senha pra continuar" : "Minha senha"}</h2><p class="mut">${forced ? "Tu ainda tá com a senha inicial, que todo mundo conhece. Cria uma senha só tua pra entrar no app." : "Troca tua senha. A senha atual continua valendo nos outros aparelhos até tu trocar."}</p>
   <label>Senha atual</label><input type="password" id="pwCur"><label>Nova senha</label><input type="password" id="pwNew"><div id="pwErr" class="red"></div>
   <button class="btn" style="width:100%" onclick="submitPw()">Trocar senha</button>`);
+  if (forced) { const bg = document.querySelector("#modal .modal"); if (bg) bg.onclick = null; }
 };
 window.submitPw = async () => {
+  if (($("#pwNew").value || "").length < 6) { $("#pwErr").textContent = "Nova senha precisa ter pelo menos 6 caracteres."; return; }
   const err = await doChangePassword($("#pwCur").value, $("#pwNew").value);
   if (err) $("#pwErr").textContent = err; else closeModal();
 };
@@ -512,7 +516,7 @@ window.resetPw = async id => {
 window.openAddMember = () => {
   openModal(`<h2>Novo usuário</h2><label>Nome</label><input id="amName">
   <label>O que ele faz</label><div>${S.services.map(s => `<label class="chip"><input type="checkbox" class="amS" value="${esc(s.name)}" style="width:auto"> ${esc(s.name)}</label>`).join("")}</div>
-  <p class="mut">Começa com a senha inicial 123456.</p>
+  <p class="mut">Começa com a trocar a senha.</p>
   <button class="btn" style="width:100%" onclick="saveAddMember()">Adicionar</button>`);
 };
 window.saveAddMember = async () => {
@@ -528,6 +532,7 @@ window.seedFromFile = seedFromFile;
   const s = session();
   if (s) { const m = memberById(s.memberId); if (m) viewer = m; }
   render();
+  if (viewer && (viewer.mustChangePassword || !viewer.passwordHash)) openPw(true);
   startRealtime();
 })();
 
