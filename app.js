@@ -397,22 +397,35 @@ window.saveAdvance = async () => {
 // ---------- Clientes ----------
 function renderClientes() {
   const m = month;
-  $("#app").innerHTML = `<div class="card"><h2>Clientes</h2>
-  <div class="grid"><div class="tile"><div class="mut">Empresas</div><div class="n">${S.clients.length}</div></div>
+  const admin = isAdmin();
+  const myClientIds = new Set([
+    ...S.payments.filter(p => p.memberId === viewer.id).map(p => p.clientId),
+    ...S.jobs.filter(j => j.memberIds.includes(viewer.id)).map(j => j.clientId)
+  ]);
+  const clients = admin ? S.clients : S.clients.filter(c => myClientIds.has(c.id));
+  const myPayments = S.payments.filter(p => p.memberId === viewer.id);
+  const myDue = myPayments.reduce((a, p) => a + (payStatus(p.id, m) === "pago" ? 0 : p.amountCents), 0);
+  $("#app").innerHTML = `<div class="card"><h2>${admin ? "Clientes" : "Meus clientes"}</h2>
+  ${admin ? `<div class="grid"><div class="tile"><div class="mut">Empresas</div><div class="n">${S.clients.length}</div></div>
   <div class="tile"><div class="mut">Receita mensal</div><div class="n teal">${BRL(forecast(m))}</div></div>
   <div class="tile"><div class="mut">Equipe a pagar</div><div class="n amber">${BRL(teamDue() - teamPaid(m))}</div></div></div>
-  <button class="btn" style="margin-top:10px" onclick="openRegisterClient()">+ Novo cliente — cadastro completo</button></div>
-  ${S.clients.map(c => {
+  <button class="btn" style="margin-top:10px" onclick="openRegisterClient()">+ Novo cliente — cadastro completo</button>`
+  : `<div class="grid"><div class="tile"><div class="mut">Meus clientes</div><div class="n">${clients.length}</div></div>
+  <div class="tile"><div class="mut">A receber neste mês</div><div class="n amber">${BRL(myDue)}</div></div></div>`}
+  </div>
+  ${clients.map(c => {
     const svcs = S.clientServices.filter(cs => cs.clientId === c.id);
     const total = svcs.filter(cs => svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0);
-    const workers = S.payments.filter(p => p.clientId === c.id);
-    return `<div class="card"><div class="row"><span><b>${esc(c.name)}</b></span><b>${BRL(total)}/mês</b></div>
-    ${svcs.map(cs => `<span class="chip">${esc(S.catalog.find(s => s.id === cs.serviceId)?.name || "?")} · ${cs.monthlyCents != null ? BRL(cs.monthlyCents) : "sem valor"} · ${cs.isRecurring ? "Recorrente" : "Única vez" + (cs.month ? " " + cs.month : "")}</span>`).join("") || '<p class="mut">Sem serviços marcados.</p>'}
-    <h3>Quem trabalha</h3>${workers.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(p.role || "")}</span><b>${BRL(p.amountCents)}</b></div>`).join("") || '<p class="mut">Ninguém definido.</p>'}
-    ${isAdmin() ? `<button class="btn sm ghost" onclick="openClientServices(${c.id})">Serviços</button> <button class="btn sm ghost" onclick="openClientPayment(${c.id})">+ Equipe</button>` : ""}</div>`;
-  }).join("")}`;
+    const workers = admin ? S.payments.filter(p => p.clientId === c.id) : S.payments.filter(p => p.clientId === c.id && p.memberId === viewer.id);
+    const myPay = workers[0];
+    return `<div class="card"><div class="row"><span><b>${esc(c.name)}</b></span>${admin ? `<b>${BRL(total)}/mês</b>` : (myPay ? `<b class="amber">${BRL(myPay.amountCents)}</b>` : "")}</div>
+    ${svcs.map(cs => `<span class="chip">${esc(S.catalog.find(s => s.id === cs.serviceId)?.name || "?")}${admin ? ` · ${cs.monthlyCents != null ? BRL(cs.monthlyCents) : "sem valor"}` : ""} · ${cs.isRecurring ? "Recorrente" : "Única vez" + (cs.month ? " " + cs.month : "")}</span>`).join("") || '<p class="mut">Sem serviços marcados.</p>'}
+    <h3>${admin ? "Quem trabalha" : "Meu trabalho aqui"}</h3>${workers.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(p.role || "")}</span><b>${BRL(p.amountCents)}</b></div>`).join("") || '<p class="mut">Ninguém definido.</p>'}
+    ${admin ? `<button class="btn sm ghost" onclick="openClientServices(${c.id})">Serviços</button> <button class="btn sm ghost" onclick="openClientPayment(${c.id})">+ Equipe</button>` : ""}</div>`;
+  }).join("") || '<div class="card"><p class="mut">Nenhum cliente ligado a ti ainda.</p></div>'}`;
 }
 window.openClientServices = cid => {
+  if (!isAdmin()) return;
   const c = clientById(cid);
   openModal(`<h2>Serviços — ${esc(c.name)}</h2>${S.catalog.map(s => { const cs = S.clientServices.find(x => x.clientId === cid && x.serviceId === s.id); return `<div class="row"><span>${esc(s.name)}</span><span><input type="number" step="0.01" id="cs_${s.id}" placeholder="R$" value="${cs?.monthlyCents != null ? (cs.monthlyCents / 100).toFixed(2) : ""}" style="width:110px;display:inline-block"> <select id="csT_${s.id}" style="width:130px;display:inline-block"><option value="rec" ${!cs || cs.isRecurring ? "selected" : ""}>Recorrente</option><option value="one" ${cs && !cs.isRecurring ? "selected" : ""}>Única vez</option></select> <input type="month" id="csM_${s.id}" value="${cs?.month || month}" style="width:130px;display:inline-block"></span></div>`; }).join("")}
   <button class="btn" style="width:100%" onclick="saveClientServices(${cid})">Salvar serviços</button>`);
@@ -428,6 +441,7 @@ window.saveClientServices = async cid => {
   closeModal(); render();
 };
 window.openClientPayment = cid => {
+  if (!isAdmin()) return;
   openModal(`<h2>Definir pagamento — ${esc(clientById(cid)?.name)}</h2>
   <label>Pessoa</label><select id="cpMember">${S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
   <label>Função (marca)</label><div>${["Captação", "Edição", "Postagem"].map(f => `<label class="chip"><input type="checkbox" class="cpRole" value="${f}" style="width:auto"> ${f}</label>`).join("")}</div>
@@ -444,6 +458,7 @@ window.saveClientPayment = async cid => {
   closeModal(); render();
 };
 window.openRegisterClient = () => {
+  if (!isAdmin()) return;
   openModal(`<h2>Novo cliente — cadastro completo</h2>
   <label>Nome da empresa</label><input id="rcName">
   <label>Serviços (valor mensal em R$ — deixa vazio pra só marcar)</label>
