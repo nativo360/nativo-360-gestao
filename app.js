@@ -440,8 +440,18 @@ function renderClientes() {
 window.openClientServices = cid => {
   if (!isAdmin()) return;
   const c = clientById(cid);
-  openModal(`<h2>Serviços — ${esc(c.name)}</h2>${S.catalog.map(s => { const cs = S.clientServices.find(x => x.clientId === cid && x.serviceId === s.id); return `<div class="row"><span>${esc(s.name)}</span><span><input type="number" step="0.01" id="cs_${s.id}" placeholder="R$" value="${cs?.monthlyCents != null ? (cs.monthlyCents / 100).toFixed(2) : ""}" style="width:110px;display:inline-block"> <select id="csT_${s.id}" style="width:130px;display:inline-block"><option value="rec" ${!cs || cs.isRecurring ? "selected" : ""}>Recorrente</option><option value="one" ${cs && !cs.isRecurring ? "selected" : ""}>Única vez</option></select> <input type="month" id="csM_${s.id}" value="${cs?.month || month}" style="width:130px;display:inline-block"></span></div>`; }).join("")}
-  <button class="btn" style="width:100%" onclick="saveClientServices(${cid})">Salvar serviços</button>`);
+  openModal(`<h2>Serviços — ${esc(c.name)}</h2>
+  <p class="mut">Preenche o valor só dos serviços que a empresa contratou. Deixa vazio os que ela não tem.</p>
+  ${S.catalog.map(s => { const cs = S.clientServices.find(x => x.clientId === cid && x.serviceId === s.id); const on = cs?.monthlyCents != null; const one = cs && !cs.isRecurring; return `
+  <div style="border:1px solid ${on ? "var(--teal)" : "var(--line)"};border-radius:14px;padding:12px;margin-top:12px;background:${on ? "#123b35" : "transparent"}">
+    <b style="font-size:17px">${esc(s.name)}</b> ${on ? '<span class="pill">contratado</span>' : ""}
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <div style="flex:1"><label>Valor (R$)</label><input type="number" step="0.01" inputmode="decimal" id="cs_${s.id}" placeholder="vazio = não tem" value="${on ? (cs.monthlyCents / 100).toFixed(2) : ""}"></div>
+      <div style="flex:1"><label>Tipo</label><select id="csT_${s.id}" onchange="document.getElementById('csMw_${s.id}').style.display=this.value==='one'?'block':'none'"><option value="rec" ${!one ? "selected" : ""}>Recorrente</option><option value="one" ${one ? "selected" : ""}>Única vez</option></select></div>
+    </div>
+    <div id="csMw_${s.id}" style="display:${one ? "block" : "none"}"><label>Mês do serviço único</label><input type="month" id="csM_${s.id}" value="${cs?.month || month}"></div>
+  </div>`; }).join("")}
+  <button class="btn" style="width:100%;margin-top:16px" onclick="saveClientServices(${cid})">Salvar serviços</button>`);
 };
 window.saveClientServices = async cid => {
   for (const s of S.catalog) {
