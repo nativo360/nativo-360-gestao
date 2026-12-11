@@ -163,7 +163,7 @@ window.setCalMonth = m => { calMonth = m; render(); };
 
 function jobRow(j, big) {
   const c = clientById(j.clientId);
-  return `<div class="row" onclick="openJob(${j.id})" style="cursor:pointer;${big ? "background:var(--card2);border-radius:12px;padding:12px" : ""}">
+  return `<div class="row" onclick="openJob(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
   <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
   <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>
   <div>${j.status !== "entregue" ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(j.status) + 1]] || ""} →</button>` : ""}</div></div>`;
