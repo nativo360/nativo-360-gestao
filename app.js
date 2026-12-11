@@ -50,7 +50,9 @@ const canFinance = () => viewer?.isAdmin || viewer?.canViewFinance || viewer?.is
 const memberById = id => S.members.find(m => m.id === id);
 const clientById = id => S.clients.find(c => c.id === id);
 const memberName = id => memberById(id)?.name || "?";
-const visibleJobs = () => isAdmin() ? S.jobs : S.jobs.filter(j => j.memberIds.includes(viewer.id));
+const visibleJobs = () => (isAdmin() ? S.jobs : S.jobs.filter(j => j.memberIds.includes(viewer.id))).filter(j => j.type !== "projeto" && j.type !== "lead");
+const visibleProjects = () => (isAdmin() ? S.jobs : S.jobs.filter(j => j.memberIds.includes(viewer.id))).filter(j => j.type === "projeto");
+const visibleLeads = () => (isAdmin() ? S.jobs : S.jobs.filter(j => j.memberIds.includes(viewer.id))).filter(j => j.type === "lead");
 const visiblePayments = () => isAdmin() ? S.payments : S.payments.filter(p => p.memberId === viewer.id);
 const payStatus = (pid, m) => S.paymentMonths[pid + "_" + m]?.status || "a_pagar";
 const expStatus = (eid, m) => S.expenseMonths[eid + "_" + m]?.status || "a_pagar";
@@ -130,10 +132,10 @@ function render() {
     return;
   }
   who.innerHTML = `Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="enableNotify()">🔔 Avisos</button> <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
-  const allTabs = [["inicio", "🏠", "Início"], ["agenda", "📅", "Agenda"], ["calendario", "🗓️", "Calendário"], ["quadro", "▦", "Quadro"], ["financeiro", "💰", "Financeiro"], ["socios", "🤝", "Sócios"], ["clientes", "🏢", "Clientes"], ["equipe", "👥", "Equipe"]];
+  const allTabs = [["inicio", "🏠", "Início"], ["agenda", "📅", "Agenda"], ["calendario", "🗓️", "Calendário"], ["quadro", "▦", "Quadro"], ["projetos", "🚀", "Projetos"], ["crm", "🎯", "CRM"], ["financeiro", "💰", "Financeiro"], ["socios", "🤝", "Sócios"], ["clientes", "🏢", "Clientes"], ["equipe", "👥", "Equipe"]];
   const vis = allTabs.filter(([id]) => id !== "equipe" || isAdmin()).filter(([id]) => id !== "financeiro" || canFinance()).filter(([id]) => id !== "socios" || canFinance());
   tabs.innerHTML = vis.map(([id, ic, lb]) => `<button class="${tab === id ? "on" : ""}" onclick="go('${id}')"><span>${ic}</span>${lb}</button>`).join("");
-  ({ inicio: renderInicio, agenda: renderAgenda, calendario: renderCalendario, quadro: renderQuadro, financeiro: renderFinanceiro, socios: renderSocios, clientes: renderClientes, equipe: renderEquipe }[tab] || renderInicio)();
+  ({ inicio: renderInicio, agenda: renderAgenda, calendario: renderCalendario, quadro: renderQuadro, projetos: renderProjetos, crm: renderCrm, financeiro: renderFinanceiro, socios: renderSocios, clientes: renderClientes, equipe: renderEquipe }[tab] || renderInicio)();
 }
 window.go = t => { tab = t; render(); };
 window.logout = () => { viewer = null; saveSession(null); render(); };
@@ -607,3 +609,128 @@ function notifyChange() {
     try { new Notification("Nativo 360 Gestão", { body: "Alguém atualizou os trabalhos. Abre o app pra ver.", icon: "./icon-192.png" }); } catch (e) {}
   }
 }
+
+// ---------- Projetos (serviço único: site, Google...) ----------
+const PROJ_STATUS = { nao_comecou: "Não começou", andamento: "Em andamento", aguardando: "Aguardando cliente", revisao: "Em revisão", entregue: "Entregue" };
+const PROJ_KIND = ["Site", "Google Meu Negócio", "Tour Virtual", "Cardápio Digital", "Agenda", "CRM", "Gestão do Google", "Outro"];
+const daysUntil = ds => Math.round((new Date(ds + "T12:00:00") - new Date(todayStr() + "T12:00:00")) / 86400000);
+function deadlineBadge(j) {
+  if (j.projStatus === "entregue") return `<span class="pill">✅ Entregue</span>`;
+  const d = daysUntil(j.date);
+  if (d < 0) return `<span class="pill" style="background:#5a1f1f;color:#ffb3b3">⚠️ Atrasado ${-d}d</span>`;
+  if (d === 0) return `<span class="pill" style="background:#5a4a1f;color:#ffe1a3">⏰ Entrega hoje</span>`;
+  if (d <= 7) return `<span class="pill" style="background:#5a4a1f;color:#ffe1a3">⏰ Faltam ${d}d</span>`;
+  return `<span class="pill">Faltam ${d}d</span>`;
+}
+function renderProjetos() {
+  const list = visibleProjects().sort((a, b) => (a.projStatus === "entregue") - (b.projStatus === "entregue") || a.date.localeCompare(b.date));
+  const atras = list.filter(j => j.projStatus !== "entregue" && daysUntil(j.date) < 0).length;
+  const semana = list.filter(j => j.projStatus !== "entregue" && daysUntil(j.date) >= 0 && daysUntil(j.date) <= 7).length;
+  const andando = list.filter(j => j.projStatus === "andamento" || j.projStatus === "revisao").length;
+  const entregues = list.filter(j => j.projStatus === "entregue").length;
+  $("#app").innerHTML = `
+  <h2>🚀 Projetos — serviço único</h2>
+  <p class="mut">Site, Google e outros serviços virtuais, com prazo e andamento. Não é social media.</p>
+  <div class="grid" style="margin:12px 0">
+    <div class="tile"><div class="n">${atras}</div><div class="mut">Atrasados</div></div>
+    <div class="tile"><div class="n">${semana}</div><div class="mut">Vencem em 7 dias</div></div>
+    <div class="tile"><div class="n">${andando}</div><div class="mut">Em andamento</div></div>
+    <div class="tile"><div class="n">${entregues}</div><div class="mut">Entregues</div></div>
+  </div>
+  <button class="btn" style="width:100%" onclick="openProject(0)">+ Novo projeto</button>
+  <div style="margin-top:12px">${list.map(j => `
+    <div class="card" style="cursor:pointer" onclick="openProject(${j.id})">
+      <b>${esc(j.title)}</b> ${deadlineBadge(j)}
+      <div class="mut">${esc(j.kind || "")} · ${esc(clientById(j.clientId)?.name || "")} · entrega ${j.date.split("-").reverse().join("/")}</div>
+      <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")} · ${PROJ_STATUS[j.projStatus] || ""}</div>
+      <div style="background:#0e1a15;border-radius:999px;height:10px;margin:8px 0"><div style="background:var(--teal);height:10px;border-radius:999px;width:${j.progress || 0}%"></div></div>
+      <div class="mut">${j.progress || 0}%${j.nextStep ? " · Próximo passo: " + esc(j.nextStep) : ""}</div>
+    </div>`).join("") || '<p class="mut">Nenhum projeto ainda. Toca em “+ Novo projeto”.</p>'}</div>`;
+}
+window.openProject = (id) => {
+  const j = id ? S.jobs.find(x => x.id === id) : { title: "", clientId: S.clients[0]?.id, memberIds: [viewer.id], kind: "Google Meu Negócio", date: todayStr(), projStatus: "nao_comecou", progress: 0, nextStep: "", link: "", notes: "" };
+  if (!j) return;
+  openModal(`<h2>${id ? "Editar projeto" : "Novo projeto"}</h2>
+  <label>Nome do projeto</label><input id="pTitle" value="${esc(j.title)}" placeholder="Ex.: Google da Barbearia X">
+  <label>Cliente</label><select id="pClient">${S.clients.map(c => `<option value="${c.id}" ${c.id === j.clientId ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+  <label>Tipo de serviço</label><select id="pKind">${PROJ_KIND.map(k => `<option ${k === j.kind ? "selected" : ""}>${k}</option>`).join("")}</select>
+  <label>Responsável</label><div>${S.members.map(m => `<label class="chip ${j.memberIds.includes(m.id) ? "on" : ""}"><input type="checkbox" class="pCrew" value="${m.id}" ${j.memberIds.includes(m.id) ? "checked" : ""} style="width:auto"> ${esc(m.name)}</label>`).join("")}</div>
+  <label>Data de entrega</label><input type="date" id="pDate" value="${j.date}">
+  <label>Andamento</label><select id="pStatus">${Object.entries(PROJ_STATUS).map(([k, v]) => `<option value="${k}" ${k === j.projStatus ? "selected" : ""}>${v}</option>`).join("")}</select>
+  <label>Progresso (%)</label><input type="number" inputmode="numeric" id="pProgress" min="0" max="100" value="${j.progress || 0}">
+  <label>Próximo passo</label><input id="pNext" value="${esc(j.nextStep || "")}" placeholder="Ex.: pedir fotos pro cliente">
+  <label>Link (site, perfil do Google...)</label><input id="pLink" type="url" value="${esc(j.link || "")}" placeholder="Cola o link aqui">
+  <label>Observações</label><textarea id="pNotes">${esc(j.notes || "")}</textarea>
+  <button class="btn" style="width:100%" onclick="saveProject(${id || 0})">Salvar projeto</button>
+  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir projeto</button>` : ""}`);
+};
+window.saveProject = async (id) => {
+  const crew = [...document.querySelectorAll(".pCrew:checked")].map(x => +x.value);
+  if (!$("#pTitle").value.trim()) return alert("Dá um nome pro projeto.");
+  if (!crew.length) return alert("Escolhe pelo menos um responsável.");
+  const data = { title: $("#pTitle").value.trim(), clientId: +$("#pClient").value, memberIds: crew, type: "projeto", kind: $("#pKind").value, date: $("#pDate").value, time: "", location: "", projStatus: $("#pStatus").value, progress: Math.max(0, Math.min(100, +$("#pProgress").value || 0)), nextStep: $("#pNext").value.trim(), link: $("#pLink").value.trim(), notes: $("#pNotes").value || null, status: "agendado", scriptUrl: null };
+  try {
+    if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
+    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, data); S.jobs.push({ id: nid, ...data }); }
+  } catch (e) { return alert("Não salvou. Verifica tua internet e tenta de novo. Erro: " + (e.code || e.message)); }
+  window.__lastSave = Date.now(); closeModal(); render();
+};
+
+// ---------- CRM (vendas do Matheus) ----------
+const LEAD_STAGE = { novo: "🆕 Novo", contatado: "💬 Contatado", reuniao: "🤝 Reunião", proposta: "📄 Proposta enviada", fechado: "✅ Fechado", perdido: "❌ Perdido" };
+function renderCrm() {
+  const list = visibleLeads().sort((a, b) => (["fechado","perdido"].includes(a.stage)) - (["fechado","perdido"].includes(b.stage)) || a.date.localeCompare(b.date));
+  const abertos = list.filter(j => !["fechado","perdido"].includes(j.stage));
+  const atras = abertos.filter(j => daysUntil(j.date) < 0).length;
+  const hoje = abertos.filter(j => daysUntil(j.date) === 0).length;
+  const pipeline = abertos.reduce((a, j) => a + (j.valueCents || 0), 0);
+  $("#app").innerHTML = `
+  <h2>🎯 CRM — vendas</h2>
+  <p class="mut">Prospectos e o próximo contato de cada um, pra nenhum esfriar.</p>
+  <div class="grid" style="margin:12px 0">
+    <div class="tile"><div class="n">${abertos.length}</div><div class="mut">Em aberto</div></div>
+    <div class="tile"><div class="n">${atras}</div><div class="mut">Retorno atrasado</div></div>
+    <div class="tile"><div class="n">${hoje}</div><div class="mut">Retornar hoje</div></div>
+    <div class="tile"><div class="n">${BRL(pipeline)}</div><div class="mut">Em negociação</div></div>
+  </div>
+  <button class="btn" style="width:100%" onclick="openLead(0)">+ Novo prospecto</button>
+  <div style="margin-top:12px">${list.map(j => `
+    <div class="card">
+      <b>${esc(j.title)}</b> <span class="pill">${LEAD_STAGE[j.stage] || ""}</span>
+      <div class="mut">${esc(j.contactName || "")}${j.interest ? " · quer " + esc(j.interest) : ""}${j.valueCents ? " · " + BRL(j.valueCents) : ""}</div>
+      <div class="mut">Próximo contato: ${j.date.split("-").reverse().join("/")} ${!["fechado","perdido"].includes(j.stage) ? deadlineBadge({ date: j.date, projStatus: "" }) : ""}</div>
+      ${j.nextStep ? `<div class="mut">Próximo passo: ${esc(j.nextStep)}</div>` : ""}
+      <div style="display:flex;gap:8px;margin-top:10px">
+        ${j.phone ? `<a class="btn" style="flex:1;text-align:center;text-decoration:none" href="https://wa.me/55${String(j.phone).replace(/\D/g, "")}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}
+        <button class="btn ghost" style="flex:1" onclick="openLead(${j.id})">Editar</button>
+      </div>
+    </div>`).join("") || '<p class="mut">Nenhum prospecto ainda. Toca em “+ Novo prospecto”.</p>'}</div>`;
+}
+window.openLead = (id) => {
+  const j = id ? S.jobs.find(x => x.id === id) : { title: "", contactName: "", phone: "", interest: "", valueCents: 0, stage: "novo", date: todayStr(), nextStep: "", notes: "", memberIds: [viewer.id] };
+  if (!j) return;
+  openModal(`<h2>${id ? "Editar prospecto" : "Novo prospecto"}</h2>
+  <label>Empresa</label><input id="lTitle" value="${esc(j.title)}" placeholder="Nome da empresa">
+  <label>Contato</label><input id="lContact" value="${esc(j.contactName || "")}" placeholder="Nome da pessoa">
+  <label>WhatsApp (com DDD)</label><input id="lPhone" inputmode="tel" value="${esc(j.phone || "")}" placeholder="98 99999-9999">
+  <label>Interesse</label><input id="lInterest" value="${esc(j.interest || "")}" placeholder="Ex.: social media + Google">
+  <label>Valor da proposta (R$)</label><input id="lValue" inputmode="decimal" value="${j.valueCents ? (j.valueCents / 100).toFixed(2).replace(".", ",") : ""}" placeholder="0,00">
+  <label>Etapa</label><select id="lStage">${Object.entries(LEAD_STAGE).map(([k, v]) => `<option value="${k}" ${k === j.stage ? "selected" : ""}>${v}</option>`).join("")}</select>
+  <label>Próximo contato</label><input type="date" id="lDate" value="${j.date}">
+  <label>Próximo passo</label><input id="lNext" value="${esc(j.nextStep || "")}" placeholder="Ex.: mandar proposta">
+  <label>Responsável</label><div>${S.members.map(m => `<label class="chip ${j.memberIds.includes(m.id) ? "on" : ""}"><input type="checkbox" class="lCrew" value="${m.id}" ${j.memberIds.includes(m.id) ? "checked" : ""} style="width:auto"> ${esc(m.name)}</label>`).join("")}</div>
+  <label>Observações</label><textarea id="lNotes">${esc(j.notes || "")}</textarea>
+  <button class="btn" style="width:100%" onclick="saveLead(${id || 0})">Salvar prospecto</button>
+  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir prospecto</button>` : ""}`);
+};
+window.saveLead = async (id) => {
+  const crew = [...document.querySelectorAll(".lCrew:checked")].map(x => +x.value);
+  if (!$("#lTitle").value.trim()) return alert("Coloca o nome da empresa.");
+  if (!crew.length) return alert("Escolhe pelo menos um responsável.");
+  const data = { title: $("#lTitle").value.trim(), contactName: $("#lContact").value.trim(), phone: $("#lPhone").value.trim(), interest: $("#lInterest").value.trim(), valueCents: money($("#lValue").value), stage: $("#lStage").value, date: $("#lDate").value, nextStep: $("#lNext").value.trim(), memberIds: crew, type: "lead", clientId: 0, time: "", location: "", notes: $("#lNotes").value || null, status: "agendado", scriptUrl: null };
+  try {
+    if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
+    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, data); S.jobs.push({ id: nid, ...data }); }
+  } catch (e) { return alert("Não salvou. Verifica tua internet e tenta de novo. Erro: " + (e.code || e.message)); }
+  window.__lastSave = Date.now(); closeModal(); render();
+};
