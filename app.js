@@ -429,7 +429,8 @@ function renderClientes() {
     return `<div class="card"><div class="row"><span><b>${esc(c.name)}</b></span>${admin ? `<b>${BRL(total)}/mês</b>` : (myPay ? `<b class="amber">${BRL(myPay.amountCents)}</b>` : "")}</div>
     ${svcs.map(cs => `<span class="chip">${esc(S.catalog.find(s => s.id === cs.serviceId)?.name || "?")}${admin ? ` · ${cs.monthlyCents != null ? BRL(cs.monthlyCents) : "sem valor"}` : ""} · ${cs.isRecurring ? "Recorrente" : "Única vez" + (cs.month ? " " + cs.month : "")}</span>`).join("") || '<p class="mut">Sem serviços marcados.</p>'}
     <h3>${admin ? "Quem trabalha" : "Meu trabalho aqui"}</h3>${workers.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(p.role || "")}</span><b>${BRL(p.amountCents)}</b></div>`).join("") || '<p class="mut">Ninguém definido.</p>'}
-    ${admin ? `<button class="btn sm ghost" onclick="openClientServices(${c.id})">Serviços</button> <button class="btn sm ghost" onclick="openClientPayment(${c.id})">+ Equipe</button>` : ""}</div>`;
+    ${(() => { const pr = S.jobs.filter(j => j.type === "projeto" && j.clientId === c.id && (admin || j.memberIds.includes(viewer.id))); return pr.length ? `<h3>Projetos</h3>${pr.map(j => `<div class="row"><span>🚀 ${esc(j.title)} · ${esc(j.kind || "")}</span><b>${j.progress || 0}% · ${j.date.split("-").reverse().join("/")}</b></div>`).join("")}` : ""; })()}
+    ${admin ? `<button class="btn sm ghost" onclick="openClientServices(${c.id})">Serviços</button> <button class="btn sm ghost" onclick="openClientPayment(${c.id})">+ Equipe</button> <button class="btn sm ghost" onclick="openProjectFor(${c.id})">+ Projeto</button>` : ""}</div>`;
   }).join("") || '<div class="card"><p class="mut">Nenhum cliente ligado a ti ainda.</p></div>'}`;
 }
 window.openClientServices = cid => {
@@ -638,6 +639,7 @@ function renderProjetos() {
     <div class="tile"><div class="n">${entregues}</div><div class="mut">Entregues</div></div>
   </div>
   <button class="btn" style="width:100%" onclick="openProject(0)">+ Novo projeto</button>
+  ${projectSuggestions()}
   <div style="margin-top:12px">${list.map(j => `
     <div class="card" style="cursor:pointer" onclick="openProject(${j.id})">
       <b>${esc(j.title)}</b> ${deadlineBadge(j)}
@@ -702,6 +704,7 @@ function renderCrm() {
       ${j.nextStep ? `<div class="mut">Próximo passo: ${esc(j.nextStep)}</div>` : ""}
       <div style="display:flex;gap:8px;margin-top:10px">
         ${j.phone ? `<a class="btn" style="flex:1;text-align:center;text-decoration:none" href="https://wa.me/55${String(j.phone).replace(/\D/g, "")}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}
+        ${j.stage === "fechado" && !j.convertedClientId ? `<button class="btn" style="flex:1" onclick="leadToClient(${j.id})">✅ Virar cliente</button>` : ""}
         <button class="btn ghost" style="flex:1" onclick="openLead(${j.id})">Editar</button>
       </div>
     </div>`).join("") || '<p class="mut">Nenhum prospecto ainda. Toca em “+ Novo prospecto”.</p>'}</div>`;
@@ -733,4 +736,47 @@ window.saveLead = async (id) => {
     else { const nid = nextId(S.jobs); await putDoc("jobs", nid, data); S.jobs.push({ id: nid, ...data }); }
   } catch (e) { return alert("Não salvou. Verifica tua internet e tenta de novo. Erro: " + (e.code || e.message)); }
   window.__lastSave = Date.now(); closeModal(); render();
+};
+
+// ---------- interligações ----------
+const VIRTUAL_KINDS = { "Google GMN": "Google Meu Negócio", "Sites": "Site", "Tour Virtual": "Tour Virtual", "Cardápio Digital": "Cardápio Digital", "Agenda": "Agenda", "CRM": "CRM", "Gestão do Google": "Gestão do Google" };
+function projectSuggestions() {
+  if (!isAdmin()) return "";
+  const existing = new Set(S.jobs.filter(j => j.type === "projeto").map(j => j.clientId + "|" + j.kind));
+  const sug = S.clientServices.filter(cs => {
+    const name = S.catalog.find(s => s.id === cs.serviceId)?.name;
+    const kind = VIRTUAL_KINDS[name];
+    return kind && (!cs.isRecurring || true) && !existing.has(cs.clientId + "|" + kind);
+  });
+  if (!sug.length) return "";
+  return `<div class="card" style="margin-top:12px"><h3>Do cadastro dos clientes</h3>
+  <p class="mut">Serviços virtuais já marcados no cliente e ainda sem projeto. Um toque cria o projeto interligado.</p>
+  ${sug.map(cs => { const name = S.catalog.find(s => s.id === cs.serviceId)?.name; return `<div class="row"><span>${esc(clientById(cs.clientId)?.name || "")} · ${esc(name)}${cs.isRecurring ? " · recorrente" : " · única vez"}</span><button class="btn sm" onclick="projectFromService(${cs.id})">+ Projeto</button></div>`; }).join("")}</div>`;
+}
+window.projectFromService = (csId) => {
+  const cs = S.clientServices.find(x => x.id === csId); if (!cs) return;
+  const name = S.catalog.find(s => s.id === cs.serviceId)?.name;
+  const kind = VIRTUAL_KINDS[name] || "Outro";
+  openProject(0);
+  $("#pTitle").value = kind + " — " + (clientById(cs.clientId)?.name || "");
+  $("#pClient").value = cs.clientId;
+  $("#pKind").value = kind;
+};
+window.openProjectFor = (clientId) => {
+  openProject(0);
+  $("#pClient").value = clientId;
+  $("#pTitle").value = "Projeto — " + (clientById(clientId)?.name || "");
+};
+window.leadToClient = async (id) => {
+  const j = S.jobs.find(x => x.id === id); if (!j) return;
+  if (!confirm("Criar o cliente \"" + j.title + "\" a partir deste prospecto fechado?")) return;
+  try {
+    const nid = nextId(S.clients);
+    const client = { id: nid, name: j.title };
+    await putDoc("clients", nid, client); S.clients.push(client);
+    await updateDoc(doc(db, "jobs", String(id)), { convertedClientId: nid });
+    j.convertedClientId = nid;
+    alert("Cliente criado ✓ Agora marca os serviços dele na aba Clientes — os virtuais aparecem em Projetos pra criar com um toque.");
+  } catch (e) { return alert("Não salvou. Erro: " + (e.code || e.message)); }
+  window.__lastSave = Date.now(); render();
 };
