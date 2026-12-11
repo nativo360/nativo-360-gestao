@@ -489,8 +489,9 @@ window.openRegisterClient = () => {
   <label>Serviços (valor mensal em R$ — deixa vazio pra só marcar)</label>
   ${S.catalog.map(s => `<div class="row"><span>${esc(s.name)}</span><span><input type="number" step="0.01" id="rc_${s.id}" style="width:100px;display:inline-block" placeholder="R$"> <select id="rcT_${s.id}" style="width:125px;display:inline-block"><option value="rec">Recorrente</option><option value="one">Única vez</option></select></span></div>`).join("")}
   <p class="mut">Serviço virtual de única vez (Google, Site...) já nasce como projeto na aba Projetos, com prazo e andamento.</p>
-  <label>Quem vai trabalhar nela</label>
-  ${S.members.map(m => `<div class="row"><span><input type="checkbox" class="rcM" value="${m.id}" style="width:auto"> ${esc(m.name)}</span><input type="number" step="0.01" id="rcV_${m.id}" style="width:110px;display:inline-block" placeholder="R$ ganha"></div>`).join("")}
+  <details><summary style="cursor:pointer;font-weight:800;color:var(--teal);margin:12px 0">Quem vai trabalhar nela / quem ganha algo (opcional)</summary>
+  <p class="mut">Marca só quem ganha algo nesse cliente e quanto. Sócio no serviço único não precisa marcar — divide o lucro líquido.</p>
+  ${S.members.map(m => `<div class="row"><span><input type="checkbox" class="rcM" value="${m.id}" style="width:auto"> ${esc(m.name)}</span><input type="number" step="0.01" inputmode="decimal" id="rcV_${m.id}" style="width:110px;display:inline-block" placeholder="R$ ganha"></div>`).join("")}</details>
   <label>Data prevista de pagamento</label><input id="rcDate" type="date" value="${todayStr()}">
   <button class="btn" style="width:100%" onclick="saveRegisterClient()">Cadastrar cliente</button>`);
 };
