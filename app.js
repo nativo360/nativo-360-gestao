@@ -163,7 +163,7 @@ window.setCalMonth = m => { calMonth = m; render(); };
 
 function jobRow(j, big) {
   const c = clientById(j.clientId);
-  return `<div class="row" onclick="openJob(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
+  return `<div class="row" onclick="openJobDetails(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
   <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
   <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div>${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a>` : ""}</div>
   <div>${j.status !== "entregue" ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(j.status) + 1]] || ""} →</button>` : ""}</div></div>`;
@@ -227,10 +227,23 @@ window.openDay = ds => {
 };
 function renderQuadro() {
   $("#app").innerHTML = `<div class="card"><h2>Quadro</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button></div>
-  <div class="kanban">${FLOW.map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => j.status === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJob(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>`).join("")}</div>`).join("")}</div>`;
+  <div class="kanban">${FLOW.map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => j.status === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJobDetails(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>`).join("")}</div>`).join("")}</div>`;
 }
 
 // ---------- jobs ----------
+window.openJobDetails = (id) => {
+  const j = S.jobs.find(x => x.id === id); if (!j) return;
+  const c = clientById(j.clientId);
+  openModal(`<h2>${esc(j.title)}</h2>
+  <p class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${STATUS[j.status]}</p>
+  <div class="row"><span>Data</span><b>${j.date}${j.time ? " às " + j.time : ""}</b></div>
+  ${j.location ? `<div class="row"><span>Local</span><b>${esc(j.location)}</b></div>` : ""}
+  <div class="row"><span>Quem vai</span><b>${j.memberIds.map(memberName).map(esc).join(", ")}</b></div>
+  ${j.notes ? `<h3>Observações</h3><p>${esc(j.notes)}</p>` : ""}
+  ${j.scriptUrl ? `<a class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:14px" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener">📄 Abrir roteiro do dia</a>` : `<p class="mut" style="margin-top:14px">Sem roteiro anexado neste trabalho.</p>`}
+  <button class="btn ghost" style="width:100%;margin-top:10px" onclick="openJob(${j.id})">Editar trabalho</button>
+  <button class="btn ghost" style="width:100%;margin-top:8px" onclick="closeModal()">Fechar</button>`);
+};
 window.openJob = (id) => {
   const j = id ? S.jobs.find(x => x.id === id) : { title: "", clientId: S.clients[0]?.id, memberIds: [viewer.id], type: "captacao", status: "agendado", date: todayStr(), time: "", location: "", notes: "", scriptUrl: "" };
   if (!j) return;
