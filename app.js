@@ -1,0 +1,475 @@
+// Nativo 360 Gestão — GitHub Pages + Firestore (external version)
+// Firebase config: public web-app config (safe to embed in the client).
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC9nMsbn4vfQfellj7CxEXTWDFORGb_GGo",
+  authDomain: "nativo-360-gestao.firebaseapp.com",
+  projectId: "nativo-360-gestao",
+  storageBucket: "nativo-360-gestao.firebasestorage.app",
+  messagingSenderId: "551574688102",
+  appId: "1:551574688102:web:0f255129909e32a60df8a7"
+};
+const DEFAULT_PASSWORD = "123456";
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+let authOk = false;
+try { await signInAnonymously(auth); authOk = true; }
+catch (e) { console.warn("Anonymous auth not enabled yet — reads fall back to the Firestore test rules.", e); }
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const BRL = c => (c == null ? "—" : (c < 0 ? "-R$ " : "R$ ") + Math.abs(c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const money = s => Math.round(parseFloat(String(s).replace("R$", "").replace(/\./g, "").replace(",", ".")) * 100) || 0;
+const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const todayStr = () => { const d = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Fortaleza" })); return d.toISOString().slice(0, 10); };
+const curMonth = () => todayStr().slice(0, 7);
+const monthName = m => { const [y, mo] = m.split("-").map(Number); return new Date(y, mo - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); };
+const shiftMonth = (m, n) => { const [y, mo] = m.split("-").map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+async function sha256(str) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
+const hashPw = (memberId, pw) => sha256(memberId + ":" + pw);
+const STATUS = { agendado: "Agendado", captado: "Captado", editando: "Editando", revisao: "Revisão", entregue: "Entregue/Postado" };
+const FLOW = ["agendado", "captado", "editando", "revisao", "entregue"];
+const TYPE = { captacao: "Captação", edicao: "Edição", arte: "Arte", postagem: "Postagem" };
+
+// ---------- state ----------
+let S = { members: [], clients: [], services: [], catalog: [], jobs: [], clientServices: [], payments: [], paymentMonths: {}, expenses: [], expenseMonths: {}, receipts: [], advances: [] };
+let viewer = null; // logged member
+let tab = "inicio";
+let month = "2026-12"; // month with the migrated data; user can navigate
+let calMonth = "2026-12", calWeek = false;
+let filterClient = "", filterMember = "";
+let seedData = null;
+
+const isAdmin = () => viewer?.isAdmin;
+const canFinance = () => viewer?.isAdmin || viewer?.canViewFinance || viewer?.isPartner;
+const memberById = id => S.members.find(m => m.id === id);
+const clientById = id => S.clients.find(c => c.id === id);
+const memberName = id => memberById(id)?.name || "?";
+const visibleJobs = () => isAdmin() ? S.jobs : S.jobs.filter(j => j.memberIds.includes(viewer.id));
+const visiblePayments = () => isAdmin() ? S.payments : S.payments.filter(p => p.memberId === viewer.id);
+const payStatus = (pid, m) => S.paymentMonths[pid + "_" + m]?.status || "a_pagar";
+const expStatus = (eid, m) => S.expenseMonths[eid + "_" + m]?.status || "a_pagar";
+const svcInMonth = (cs, m) => cs.isRecurring ? true : cs.month === m;
+const forecast = m => S.clientServices.filter(cs => svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0);
+const entered = m => S.receipts.filter(r => r.month === m).reduce((a, r) => a + (r.receivedCents || 0), 0);
+const receiptFor = (cid, m) => S.receipts.find(r => r.clientId === cid && r.month === m);
+const teamDue = () => S.payments.reduce((a, p) => a + p.amountCents, 0);
+const teamPaid = m => S.payments.filter(p => payStatus(p.id, m) === "pago").reduce((a, p) => a + p.amountCents, 0);
+const expDue = m => S.expenses.filter(e => e.isRecurring ? e.date.slice(0, 7) <= m : e.date.slice(0, 7) === m).reduce((a, e) => a + e.amountCents, 0);
+const expPaid = m => S.expenses.filter(e => expStatus(e.id, m) === "pago" && (e.isRecurring ? e.date.slice(0, 7) <= m : e.date.slice(0, 7) === m)).reduce((a, e) => a + e.amountCents, 0);
+const advInMonth = m => S.advances.filter(a => a.date.slice(0, 7) === m);
+const advByPartner = (mid, m) => advInMonth(m).filter(a => a.memberId === mid).reduce((a, x) => a + x.amountCents, 0);
+const splitEqual = (total, n) => { if (!n) return []; const base = Math.floor(total / n); const rem = total - base * n; return Array.from({ length: n }, (_, i) => base + (i < rem ? 1 : 0)); };
+
+// ---------- firestore IO ----------
+async function loadAll() {
+  const get = async (col) => { const s = await getDocs(collection(db, col)); return s.docs.map(d => ({ _doc: d.id, ...d.data() })); };
+  const [members, clients, services, catalog, jobs, cs, pay, pm, exp, em, rec, adv] = await Promise.all([
+    get("members"), get("clients"), get("services"), get("catalogServices"), get("jobs"),
+    get("clientServices"), get("clientPayments"), get("paymentMonths"), get("expenses"),
+    get("expenseMonths"), get("clientReceipts"), get("partnerAdvances")]);
+  S = { members: members.sort((a, b) => a.id - b.id), clients: clients.sort((a, b) => a.name.localeCompare(b.name)),
+    services, catalog, jobs: jobs.sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || ""))),
+    clientServices: cs, payments: pay, paymentMonths: Object.fromEntries(pm.map(x => [x._doc, x])),
+    expenses: exp, expenseMonths: Object.fromEntries(em.map(x => [x._doc, x])), receipts: rec, advances: adv };
+}
+const putDoc = (col, id, data) => setDoc(doc(db, col, String(id)), data);
+const delDoc = (col, id) => deleteDoc(doc(db, col, String(id)));
+const nextId = arr => (arr.reduce((a, x) => Math.max(a, x.id || 0), 0) + 1);
+
+// ---------- login / session ----------
+function session() { try { return JSON.parse(localStorage.getItem("nativo360.session") || "null"); } catch { return null; } }
+function saveSession(v) { v ? localStorage.setItem("nativo360.session", JSON.stringify(v)) : localStorage.removeItem("nativo360.session"); }
+async function doLogin(memberId, pw) {
+  const m = memberById(memberId); if (!m) return "Usuário não encontrado.";
+  const hash = await hashPw(memberId, pw);
+  if (m.passwordHash ? m.passwordHash !== hash : pw !== DEFAULT_PASSWORD) return "Senha incorreta.";
+  viewer = m; saveSession({ memberId }); tab = "inicio"; render(); return null;
+}
+async function doChangePassword(cur, nw) {
+  const hash = await hashPw(viewer.id, cur);
+  if (viewer.passwordHash ? viewer.passwordHash !== hash : cur !== DEFAULT_PASSWORD) return "Senha atual incorreta.";
+  const nh = await hashPw(viewer.id, nw);
+  await updateDoc(doc(db, "members", String(viewer.id)), { passwordHash: nh, mustChangePassword: false });
+  viewer.passwordHash = nh; viewer.mustChangePassword = false; render(); return null;
+}
+async function seedFromFile() {
+  if (!seedData) { const r = await fetch("./seed-data.json"); seedData = await r.json(); }
+  const d = seedData;
+  const putAll = async (col, rows, key) => { for (const r of rows) await putDoc(col, key ? r[key] : r.id, r); };
+  await putAll("members", d.members.map(m => ({ ...m, passwordHash: null })), "id");
+  await putAll("clients", d.clients, "id"); await putAll("services", d.services, "id"); await putAll("catalogServices", d.catalogServices, "id");
+  await putAll("jobs", d.jobs, "id"); await putAll("clientServices", d.clientServices, "id"); await putAll("clientPayments", d.clientPayments, "id");
+  for (const pm of d.paymentMonths) await putDoc("paymentMonths", pm.paymentId + "_" + pm.month, pm);
+  await putAll("expenses", d.expenses, "id");
+  for (const em of d.expenseMonths) await putDoc("expenseMonths", em.expenseId + "_" + em.month, em);
+  for (const r of d.clientReceipts) await putDoc("clientReceipts", r.clientId + "_" + r.month, r);
+  await putAll("partnerAdvances", d.partnerAdvances, "id");
+  await putDoc("meta", "seed", { version: 1, seededAt: new Date().toISOString(), counts: { members: d.members.length, clients: d.clients.length, jobs: d.jobs.length, clientServices: d.clientServices.length, clientPayments: d.clientPayments.length, clientReceipts: d.clientReceipts.length, partnerAdvances: d.partnerAdvances.length } });
+  await loadAll(); render();
+}
+
+// ---------- rendering ----------
+function monthNav(m, fn) {
+  return `<nav class="month"><button onclick="${fn}('${shiftMonth(m, -1)}')">←</button><b style="text-transform:capitalize">${monthName(m)}</b><span><button onclick="${fn}('${shiftMonth(m, 1)}')">→</button> <button onclick="${fn}('${curMonth()}')">Hoje</button></span></nav>`;
+}
+function render() {
+  const who = $("#who"), tabs = $("#tabs"), app = $("#app");
+  if (!viewer) {
+    who.innerHTML = ""; tabs.innerHTML = "";
+    app.innerHTML = `<div class="card"><h2>Quem é você?</h2><p class="mut">Escolhe teu nome e digita tua senha. Senha inicial: 123456 — troca depois de entrar.</p>
+    ${!authOk ? `<div class="banner">Login anônimo do Firebase ainda não está liberado — se der erro ao carregar, ativa “Anonymous” em Authentication no console do Firebase.</div>` : ""}
+    <div class="login-grid">${S.members.map(m => `<div class="login-card" onclick="pickMember(${m.id})"><div class="big" style="color:var(--teal)">${esc(m.name[0])}</div><b>${esc(m.name)}</b><div class="mut">${esc((m.services || []).join(" · "))}</div>${m.mustChangePassword ? `<div class="mut">senha inicial 123456</div>` : ""}</div>`).join("")}</div>
+    <div id="loginForm"></div>
+    ${S.members.length === 0 ? `<div class="banner">Banco vazio — é a primeira vez aqui.</div><button class="btn" onclick="seedFromFile()">Importar dados do Muse (6 usuários, 8 clientes, trabalhos e financeiro)</button><p class="mut">Depois da importação, entra como Sales com a senha 123456.</p>` : ""}</div>`;
+    return;
+  }
+  who.innerHTML = `Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
+  const allTabs = [["inicio", "🏠", "Início"], ["agenda", "📅", "Agenda"], ["calendario", "🗓️", "Calendário"], ["quadro", "▦", "Quadro"], ["financeiro", "💰", "Financeiro"], ["socios", "🤝", "Sócios"], ["clientes", "🏢", "Clientes"], ["equipe", "👥", "Equipe"]];
+  const vis = allTabs.filter(([id]) => id !== "equipe" || isAdmin()).filter(([id]) => id !== "financeiro" || canFinance()).filter(([id]) => id !== "socios" || canFinance());
+  tabs.innerHTML = vis.map(([id, ic, lb]) => `<button class="${tab === id ? "on" : ""}" onclick="go('${id}')"><span>${ic}</span>${lb}</button>`).join("");
+  ({ inicio: renderInicio, agenda: renderAgenda, calendario: renderCalendario, quadro: renderQuadro, financeiro: renderFinanceiro, socios: renderSocios, clientes: renderClientes, equipe: renderEquipe }[tab] || renderInicio)();
+}
+window.go = t => { tab = t; render(); };
+window.logout = () => { viewer = null; saveSession(null); render(); };
+window.pickMember = id => {
+  $("#loginForm").innerHTML = `<div class="card" style="margin-top:12px"><h3>Entrar como ${esc(memberName(id))}</h3>
+  <input type="password" id="pw" placeholder="Senha" autocomplete="current-password"><div id="loginErr" class="red"></div>
+  <button class="btn" style="width:100%;margin-top:8px" onclick="submitLogin(${id})">Entrar</button></div>`;
+  $("#pw").focus();
+};
+window.submitLogin = async id => {
+  const err = await doLogin(id, $("#pw").value);
+  if (err) $("#loginErr").textContent = err;
+};
+window.openPw = () => {
+  openModal(`<h2>Minha senha</h2><p class="mut">Troca tua senha. A senha atual continua valendo nos outros aparelhos até tu trocar.</p>
+  <label>Senha atual</label><input type="password" id="pwCur"><label>Nova senha</label><input type="password" id="pwNew"><div id="pwErr" class="red"></div>
+  <button class="btn" style="width:100%" onclick="submitPw()">Trocar senha</button>`);
+};
+window.submitPw = async () => {
+  const err = await doChangePassword($("#pwCur").value, $("#pwNew").value);
+  if (err) $("#pwErr").textContent = err; else closeModal();
+};
+function openModal(html) { $("#modal").innerHTML = `<div class="modal" onclick="if(event.target===this)closeModal()"><div class="sheet">${html}</div></div>`; }
+window.closeModal = () => { $("#modal").innerHTML = ""; };
+window.setMonth = m => { month = m; render(); };
+window.setCalMonth = m => { calMonth = m; render(); };
+
+function jobRow(j, big) {
+  const c = clientById(j.clientId);
+  return `<div class="row" onclick="openJob(${j.id})" style="cursor:pointer;${big ? "background:var(--card2);border-radius:12px;padding:12px" : ""}">
+  <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
+  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>
+  <div>${j.status !== "entregue" ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(j.status) + 1]] || ""} →</button>` : ""}</div></div>`;
+}
+window.moveJob = async (id, dir) => {
+  const j = S.jobs.find(x => x.id === id); if (!j) return;
+  const i = FLOW.indexOf(j.status) + dir; if (i < 0 || i >= FLOW.length) return;
+  await updateDoc(doc(db, "jobs", String(id)), { status: FLOW[i] }); j.status = FLOW[i]; render();
+};
+function renderInicio() {
+  const jobs = visibleJobs(); const t = todayStr();
+  const hoje = jobs.filter(j => j.date === t), atras = jobs.filter(j => j.date < t && j.status !== "entregue");
+  const sem = jobs.filter(j => j.date >= t && j.date <= addDays(t, 7) && j.status !== "entregue");
+  const entr = jobs.filter(j => j.status === "entregue");
+  const next = jobs.filter(j => (j.date > t || (j.date === t)) && j.status !== "entregue").sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))[0];
+  const myPay = visiblePayments();
+  const aRec = myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? 0 : p.amountCents), 0);
+  const rec = myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? p.amountCents : 0), 0);
+  $("#app").innerHTML = `<div class="card"><h2>Fala, ${esc(viewer.name)}!</h2><p class="mut">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
+  <div class="grid" style="margin-top:10px">
+  <div class="tile"><div class="mut">Hoje</div><div class="n">${hoje.length}</div></div>
+  <div class="tile"><div class="mut">Atrasados</div><div class="n red">${atras.length}</div></div>
+  <div class="tile"><div class="mut">Na semana</div><div class="n">${sem.length}</div></div>
+  <div class="tile"><div class="mut">Entregues</div><div class="n teal">${entr.length}</div></div></div>
+  ${next ? `<h3>Próximo compromisso</h3>${jobRow(next, true)}` : `<p class="mut" style="margin-top:10px">Nada agendado por aqui.</p>`}
+  <h3>Próximos compromissos</h3>${jobs.filter(j => j.status !== "entregue").sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || ""))).slice(0, 10).map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}
+  <h3>Meu financeiro — ${monthName(month)}</h3>
+  <div class="row"><span>A receber</span><b class="amber">${BRL(aRec)}</b></div>
+  <div class="row"><span>Já recebido</span><b class="teal">${BRL(rec)}</b></div>
+  ${isAdmin() ? `<h3>Equipe hoje</h3>${S.members.map(m => `<div class="row"><span>${esc(m.name)}</span><span class="mut">${jobs.filter(j => j.date === t && j.memberIds.includes(m.id)).length} trabalho(s) hoje</span></div>`).join("")}
+  <button class="btn ghost" style="margin-top:10px" onclick="seedFromFile()">Importar dados do Muse (só se o banco estiver vazio)</button>` : ""}
+  </div>`;
+}
+function renderAgenda() {
+  const jobs = visibleJobs(); const t = todayStr();
+  const hoje = jobs.filter(j => j.date === t), atr = jobs.filter(j => j.date < t && j.status !== "entregue");
+  const rest = jobs.filter(j => j.date > t && j.status !== "entregue").sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
+  $("#app").innerHTML = `<div class="card"><h2>Agenda</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button>
+  <h3>Hoje</h3>${hoje.map(j => jobRow(j, true)).join("") || '<p class="mut">Nada hoje.</p>'}
+  <h3>Atrasados</h3>${atr.map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}
+  <h3>Próximos</h3>${rest.map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}</div>`;
+}
+function renderCalendario() {
+  const [y, mo] = calMonth.split("-").map(Number);
+  const first = new Date(y, mo - 1, 1); const startDow = first.getDay(); const days = new Date(y, mo, 0).getDate();
+  const jobs = visibleJobs();
+  let cells = "";
+  for (let i = 0; i < startDow; i++) cells += `<div class="d" style="opacity:.25"></div>`;
+  for (let d = 1; d <= days; d++) {
+    const ds = `${calMonth}-${String(d).padStart(2, "0")}`;
+    const dj = jobs.filter(j => j.date === ds);
+    cells += `<div class="d ${ds === todayStr() ? "today" : ""}" onclick="openDay('${ds}')"><b>${d}</b><br>${dj.slice(0, 3).map(() => `<span class="dot"></span>`).join("")}${dj.length ? `<br><span class="mut">${dj.length}</span>` : ""}</div>`;
+  }
+  $("#app").innerHTML = `<div class="card"><h2>Calendário</h2>${monthNav(calMonth, "setCalMonth")}
+  <div class="cal">${cells}</div><div id="dayList" style="margin-top:10px"></div>
+  <h3>Primeiros dias do mês</h3>${[0, 1, 2, 3, 4, 5, 6].map(o => { const dt = new Date(y, mo - 1, 1 + o); const ds = dt.toISOString().slice(0, 10); const dj = jobs.filter(j => j.date === ds); return `<div class="row"><span>${dt.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" })}</span><span class="mut">${dj.map(j => esc(j.title)).join(", ") || "—"}</span></div>`; }).join("")}</div>`;
+}
+window.openDay = ds => {
+  const dj = visibleJobs().filter(j => j.date === ds);
+  $("#dayList").innerHTML = `<h3>${ds}</h3>${dj.map(j => jobRow(j)).join("") || '<p class="mut">Nada nesse dia.</p>'}`;
+};
+function renderQuadro() {
+  $("#app").innerHTML = `<div class="card"><h2>Quadro</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button></div>
+  <div class="kanban">${FLOW.map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => j.status === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJob(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>`).join("")}</div>`).join("")}</div>`;
+}
+
+// ---------- jobs ----------
+window.openJob = (id) => {
+  const j = id ? S.jobs.find(x => x.id === id) : { title: "", clientId: S.clients[0]?.id, memberIds: [viewer.id], type: "captacao", status: "agendado", date: todayStr(), time: "", location: "", notes: "" };
+  if (!j) return;
+  openModal(`<h2>${id ? "Editar trabalho" : "Novo trabalho"}</h2>
+  <label>Título</label><input id="fTitle" value="${esc(j.title)}">
+  <label>Cliente</label><select id="fClient">${S.clients.map(c => `<option value="${c.id}" ${c.id === j.clientId ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+  <label>Tipo</label><select id="fType">${Object.entries(TYPE).map(([k, v]) => `<option value="${k}" ${k === j.type ? "selected" : ""}>${v}</option>`).join("")}</select>
+  <label>Quem vai nesse trabalho</label><div>${S.members.map(m => `<label class="chip ${j.memberIds.includes(m.id) ? "on" : ""}"><input type="checkbox" class="fCrew" value="${m.id}" ${j.memberIds.includes(m.id) ? "checked" : ""} style="width:auto"> ${esc(m.name)}</label>`).join("")}</div>
+  <label>Data</label><input type="date" id="fDate" value="${j.date}">
+  <label>Hora</label><input type="time" id="fTime" value="${j.time || ""}">
+  <label>Local</label><input id="fLoc" value="${esc(j.location || "")}">
+  <label>Observações</label><textarea id="fNotes">${esc(j.notes || "")}</textarea>
+  <button class="btn" style="width:100%" onclick="saveJob(${id || 0})">Salvar</button>
+  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir trabalho</button>` : ""}`);
+};
+window.saveJob = async (id) => {
+  const crew = [...document.querySelectorAll(".fCrew:checked")].map(x => +x.value);
+  if (!crew.length) return alert("Escolhe pelo menos uma pessoa.");
+  if (!isAdmin() && !crew.includes(viewer.id)) return alert("Tu só podes criar trabalhos em que tu participas.");
+  const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: $("#fTime").value, location: $("#fLoc").value, notes: $("#fNotes").value || null };
+  if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
+  else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); S.jobs.push({ id: nid, ...data, status: "agendado" }); }
+  closeModal(); render();
+};
+window.delJob = async id => { if (!confirm("Excluir este trabalho?")) return; await delDoc("jobs", id); S.jobs = S.jobs.filter(x => x.id !== id); closeModal(); render(); };
+
+// ---------- Financeiro ----------
+function renderFinanceiro() {
+  const m = month;
+  const bySvc = {};
+  S.clientServices.filter(cs => svcInMonth(cs, m)).forEach(cs => { const n = S.catalog.find(s => s.id === cs.serviceId)?.name || "?"; bySvc[n] = (bySvc[n] || 0) + (cs.monthlyCents || 0); });
+  const byClient = {};
+  S.clientServices.filter(cs => svcInMonth(cs, m)).forEach(cs => { const n = clientById(cs.clientId)?.name || "?"; byClient[n] = (byClient[n] || 0) + (cs.monthlyCents || 0); });
+  $("#app").innerHTML = `<div class="card"><h2>Financeiro</h2>${monthNav(m, "setMonth")}
+  <div class="grid"><div class="tile"><div class="mut">Previsão do mês</div><div class="n teal">${BRL(forecast(m))}</div></div>
+  <div class="tile"><div class="mut">Já entrou</div><div class="n">${BRL(entered(m))}</div></div>
+  <div class="tile"><div class="mut">Equipe a receber</div><div class="n amber">${BRL(teamDue() - teamPaid(m))}</div></div>
+  <div class="tile"><div class="mut">Despesas a pagar</div><div class="n amber">${BRL(expDue(m) - expPaid(m))}</div></div></div>
+  <h3>Quanto cada serviço está dando</h3>${Object.entries(bySvc).map(([n, v]) => `<div class="row"><span>${esc(n)}</span><b>${BRL(v)}</b></div>`).join("") || '<p class="mut">Nada marcado.</p>'}
+  <h3>Receita por empresa</h3>${Object.entries(byClient).map(([n, v]) => `<div class="row"><span>${esc(n)}</span><b>${BRL(v)}</b></div>`).join("") || '<p class="mut">Nada marcado.</p>'}
+  <h3>Pagamentos das empresas (previsão)</h3>${S.clients.map(c => { const r = receiptFor(c.id, m); const exp = S.clientServices.filter(cs => cs.clientId === c.id && svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0); return `<div class="row"><span>${esc(c.name)}<br><span class="mut">previsto ${BRL(exp)} · recebido ${BRL(r?.receivedCents || 0)}</span></span><button class="btn sm ghost" onclick="openReceipt(${c.id})">Registrar pagamento</button></div>`; }).join("")}
+  <h3>Equipe — a receber / recebido (${monthName(m)})</h3>${S.payments.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(clientById(p.clientId)?.name || "")}<br><span class="mut">${esc(p.role || "")} · vence ${p.dueDate}</span></span><span><b>${BRL(p.amountCents)}</b> <button class="btn sm ${payStatus(p.id, m) === "pago" ? "" : "ghost"}" onclick="togglePay(${p.id})">${payStatus(p.id, m) === "pago" ? "Recebido ✓" : "Marcar recebido"}</button></span></div>`).join("") || '<p class="mut">Nada definido.</p>'}
+  <h3>Despesas do mês</h3>${S.expenses.filter(e => e.isRecurring ? e.date.slice(0, 7) <= m : e.date.slice(0, 7) === m).map(e => `<div class="row"><span>${esc(e.description)}<br><span class="mut">${esc(e.category || "")} · ${e.isRecurring ? "Recorrente" : "Única vez"}</span></span><span><b>${BRL(e.amountCents)}</b> <button class="btn sm ${expStatus(e.id, m) === "pago" ? "" : "ghost"}" onclick="toggleExp(${e.id})">${expStatus(e.id, m) === "pago" ? "Paga ✓" : "Marcar paga"}</button></span></div>`).join("") || '<p class="mut">Nenhuma despesa neste mês.</p>'}
+  <button class="btn ghost" onclick="openExpense()">+ Nova despesa</button></div>`;
+}
+window.togglePay = async pid => {
+  const cur = payStatus(pid, month); const ns = cur === "pago" ? "a_pagar" : "pago";
+  await putDoc("paymentMonths", pid + "_" + month, { paymentId: pid, month, status: ns });
+  S.paymentMonths[pid + "_" + month] = { paymentId: pid, month, status: ns }; render();
+};
+window.toggleExp = async eid => {
+  const cur = expStatus(eid, month); const ns = cur === "pago" ? "a_pagar" : "pago";
+  await putDoc("expenseMonths", eid + "_" + month, { expenseId: eid, month, status: ns });
+  S.expenseMonths[eid + "_" + month] = { expenseId: eid, month, status: ns }; render();
+};
+window.openReceipt = cid => {
+  const r = receiptFor(cid, month) || { expectedCents: forecast(month) && 0, receivedCents: 0 };
+  const exp = S.clientServices.filter(cs => cs.clientId === cid && svcInMonth(cs, month)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0);
+  openModal(`<h2>Pagamento — ${esc(clientById(cid)?.name)}</h2><p class="mut">${monthName(month)} · previsto pelos serviços: ${BRL(exp)}</p>
+  <label>Quanto a empresa deve neste mês (R$)</label><input id="rExp" type="number" step="0.01" value="${((r.expectedCents || exp) / 100).toFixed(2)}">
+  <label>Quanto já pagou (R$)</label><input id="rRec" type="number" step="0.01" value="${((r.receivedCents || 0) / 100).toFixed(2)}">
+  <label>Data do pagamento</label><input id="rDate" type="date" value="${r.receivedDate || ""}">
+  <button class="btn" style="width:100%" onclick="saveReceipt(${cid})">Salvar</button>`);
+};
+window.saveReceipt = async cid => {
+  const data = { clientId: cid, month, expectedCents: money($("#rExp").value), receivedCents: money($("#rRec").value), receivedDate: $("#rDate").value || null };
+  await putDoc("clientReceipts", cid + "_" + month, data);
+  const i = S.receipts.findIndex(r => r.clientId === cid && r.month === month); i >= 0 ? S.receipts[i] = data : S.receipts.push(data);
+  closeModal(); render();
+};
+window.openExpense = () => {
+  openModal(`<h2>Nova despesa</h2><label>Descrição</label><input id="eDesc" placeholder="Ex.: ChatGPT">
+  <label>Categoria</label><select id="eCat"><option>ferramentas</option><option>anuncios</option><option>equipe</option><option>taxas</option><option>outros</option></select>
+  <label>Valor (R$)</label><input id="eVal" type="number" step="0.01">
+  <label>Data</label><input id="eDate" type="date" value="${todayStr()}">
+  <label><input type="checkbox" id="eRec" checked style="width:auto"> Recorrente (todo mês) — desmarcado = única vez</label>
+  <label><input type="checkbox" id="ePaid" style="width:auto"> Já foi paga neste mês</label>
+  <button class="btn" style="width:100%" onclick="saveExpense()">Salvar</button>`);
+};
+window.saveExpense = async () => {
+  const nid = nextId(S.expenses);
+  const e = { id: nid, description: $("#eDesc").value, category: $("#eCat").value, amountCents: money($("#eVal").value), date: $("#eDate").value, isRecurring: $("#eRec").checked };
+  await putDoc("expenses", nid, e); S.expenses.push(e);
+  if ($("#ePaid").checked) { const m = e.date.slice(0, 7); await putDoc("expenseMonths", nid + "_" + m, { expenseId: nid, month: m, status: "pago" }); S.expenseMonths[nid + "_" + m] = { expenseId: nid, month: m, status: "pago" }; }
+  closeModal(); render();
+};
+
+// ---------- Sócios ----------
+function renderSocios() {
+  const m = month;
+  const partners = S.members.filter(x => x.isPartner);
+  const pool = entered(m) - teamPaid(m) - expPaid(m); // sobra a dividir: só o que foi pago desconta
+  const advancesSum = advInMonth(m).reduce((a, x) => a + x.amountCents, 0);
+  const cash = pool - advancesSum; // dinheiro de fato em caixa (já saiu o adiantamento)
+  const shares = splitEqual(pool, partners.length);
+  const consTotal = forecast(m) - teamDue() - expDue(m);
+  const consShares = splitEqual(consTotal, partners.length);
+  $("#app").innerHTML = `<div class="card"><h2>Sócios — divisão</h2>${monthNav(m, "setMonth")}
+  <p class="mut">O que sobra é dividido em partes iguais — e de cada parte sai o adiantamento que o sócio já pegou. Só desconta o que está marcado como pago/recebido neste mês.</p>
+  <div class="row"><span>Entrou das empresas</span><b class="teal">${BRL(entered(m))}</b></div>
+  <div class="row"><span>Equipe (colaboradores)</span><b class="amber">-${BRL(teamPaid(m))}</b><div class="mut">A receber ${BRL(teamDue() - teamPaid(m))} · já recebido ${BRL(teamPaid(m))}</div></div>
+  <div class="row"><span>Despesas do mês</span><b class="amber">-${BRL(expPaid(m))}</b></div>
+  <div class="row"><span>Adiantamentos do mês</span><b class="amber">-${BRL(advancesSum)}</b></div>
+  <div class="row"><span><b>SOBRA PROS SÓCIOS</b></span><b class="${pool < 0 ? "red" : "teal"}" style="font-size:22px">${BRL(pool)}</b></div>
+  <div class="row"><span>Dinheiro em caixa</span><b>${BRL(cash)}</b><span class="mut">sobra menos adiantamentos já pagos</span></div>
+  <div class="banner">Previsão do mês: ${BRL(forecast(m))} · já entrou ${BRL(entered(m))} · faltam ${BRL(forecast(m) - entered(m))}. Se as empresas pagarem o que falta, a sobra sobe pra ${BRL(pool + (forecast(m) - entered(m)))}.</div>
+  </div>
+  <div class="card"><h3>Previsão de pagamento — empresas com contrato</h3>
+  ${S.clients.map(c => { const r = receiptFor(c.id, m); const exp = S.clientServices.filter(cs => cs.clientId === c.id && svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0); const rec = r?.receivedCents || 0; const st = rec >= exp && exp > 0 ? "Pagou tudo" : rec > 0 ? "Pagou parte" : "A receber"; return `<div class="row"><span>${esc(c.name)}<br><span class="mut">deve ${BRL(exp)} · pagou ${BRL(rec)} · falta ${BRL(exp - rec)}</span></span><span class="st">${st}</span></div>`; }).join("")}
+  </div>
+  ${partners.map((p, i) => { const adv = advByPartner(p.id, m); const toRec = shares[i] - adv; return `<div class="card"><div class="row"><span><b>${esc(p.name)}</b><br><span class="mut">Sócio · parte igual (1 de ${partners.length})</span></span><span style="text-align:right"><span class="mut">PRA RECEBER</span><br><b class="${toRec < 0 ? "red" : "teal"}" style="font-size:22px">${BRL(toRec)}</b></span></div>
+  <div class="row"><span>Parte dele na sobra</span><b>${BRL(shares[i])}</b></div>
+  <div class="row"><span>Já antecipou do caixa</span><b class="amber">-${BRL(adv)}</b></div>
+  ${adv > shares[i] ? `<p class="red">Antecipou mais do que a parte dele — a diferença fica devendo pro caixa no próximo acerto.</p>` : ""}</div>`; }).join("")}
+  <div class="card"><h3>Resultado do mês · consolidado</h3><p class="mut">Se todo cliente pagou e todas as despesas foram pagas.</p>
+  <div class="row"><span>Previsão cheia</span><b>${BRL(forecast(m))}</b></div>
+  <div class="row"><span>Equipe (tudo)</span><b>-${BRL(teamDue())}</b></div>
+  <div class="row"><span>Despesas (todas)</span><b>-${BRL(expDue(m))}</b></div>
+  <div class="row"><span><b>Resultado do mês</b></span><b class="teal" style="font-size:20px">${BRL(consTotal)}</b></div>
+  <h3>Resultado de cada sócio no mês</h3>
+  ${partners.map((p, i) => { const adv = advByPartner(p.id, m); return `<div class="row"><span>${esc(p.name)}</span><span>parte ${BRL(consShares[i])} · antecipou ${BRL(adv)} · <b>falta receber ${BRL(consShares[i] - adv)}</b></span></div>`; }).join("")}
+  <h3>Adiantamentos</h3>${S.advances.map(a => `<div class="row"><span>${esc(memberName(a.memberId))} · ${a.date}</span><b>${BRL(a.amountCents)}</b></div>`).join("") || '<p class="mut">Nenhum.</p>'}
+  <button class="btn ghost" onclick="openAdvance()">+ Registrar adiantamento</button></div>`;
+}
+window.openAdvance = () => {
+  openModal(`<h2>Adiantamento de sócio</h2><label>Sócio</label><select id="aMember">${S.members.filter(m => m.isPartner).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
+  <label>Valor (R$)</label><input id="aVal" type="number" step="0.01"><label>Data</label><input id="aDate" type="date" value="${todayStr()}">
+  <button class="btn" style="width:100%" onclick="saveAdvance()">Salvar</button>`);
+};
+window.saveAdvance = async () => {
+  const nid = nextId(S.advances); const a = { id: nid, memberId: +$("#aMember").value, amountCents: money($("#aVal").value), date: $("#aDate").value, note: null };
+  await putDoc("partnerAdvances", nid, a); S.advances.push(a); closeModal(); render();
+};
+
+// ---------- Clientes ----------
+function renderClientes() {
+  const m = month;
+  $("#app").innerHTML = `<div class="card"><h2>Clientes</h2>
+  <div class="grid"><div class="tile"><div class="mut">Empresas</div><div class="n">${S.clients.length}</div></div>
+  <div class="tile"><div class="mut">Receita mensal</div><div class="n teal">${BRL(forecast(m))}</div></div>
+  <div class="tile"><div class="mut">Equipe a pagar</div><div class="n amber">${BRL(teamDue() - teamPaid(m))}</div></div></div>
+  <button class="btn" style="margin-top:10px" onclick="openRegisterClient()">+ Novo cliente — cadastro completo</button></div>
+  ${S.clients.map(c => {
+    const svcs = S.clientServices.filter(cs => cs.clientId === c.id);
+    const total = svcs.filter(cs => svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0);
+    const workers = S.payments.filter(p => p.clientId === c.id);
+    return `<div class="card"><div class="row"><span><b>${esc(c.name)}</b></span><b>${BRL(total)}/mês</b></div>
+    ${svcs.map(cs => `<span class="chip">${esc(S.catalog.find(s => s.id === cs.serviceId)?.name || "?")} · ${cs.monthlyCents != null ? BRL(cs.monthlyCents) : "sem valor"} · ${cs.isRecurring ? "Recorrente" : "Única vez" + (cs.month ? " " + cs.month : "")}</span>`).join("") || '<p class="mut">Sem serviços marcados.</p>'}
+    <h3>Quem trabalha</h3>${workers.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(p.role || "")}</span><b>${BRL(p.amountCents)}</b></div>`).join("") || '<p class="mut">Ninguém definido.</p>'}
+    ${isAdmin() ? `<button class="btn sm ghost" onclick="openClientServices(${c.id})">Serviços</button> <button class="btn sm ghost" onclick="openClientPayment(${c.id})">+ Equipe</button>` : ""}</div>`;
+  }).join("")}`;
+}
+window.openClientServices = cid => {
+  const c = clientById(cid);
+  openModal(`<h2>Serviços — ${esc(c.name)}</h2>${S.catalog.map(s => { const cs = S.clientServices.find(x => x.clientId === cid && x.serviceId === s.id); return `<div class="row"><span>${esc(s.name)}</span><span><input type="number" step="0.01" id="cs_${s.id}" placeholder="R$" value="${cs?.monthlyCents != null ? (cs.monthlyCents / 100).toFixed(2) : ""}" style="width:110px;display:inline-block"> <select id="csT_${s.id}" style="width:130px;display:inline-block"><option value="rec" ${!cs || cs.isRecurring ? "selected" : ""}>Recorrente</option><option value="one" ${cs && !cs.isRecurring ? "selected" : ""}>Única vez</option></select> <input type="month" id="csM_${s.id}" value="${cs?.month || month}" style="width:130px;display:inline-block"></span></div>`; }).join("")}
+  <button class="btn" style="width:100%" onclick="saveClientServices(${cid})">Salvar serviços</button>`);
+};
+window.saveClientServices = async cid => {
+  for (const s of S.catalog) {
+    const v = $("#cs_" + s.id).value; const cs = S.clientServices.find(x => x.clientId === cid && x.serviceId === s.id);
+    if (v === "" || v == null) { if (cs) { await delDoc("clientServices", cs.id); S.clientServices = S.clientServices.filter(x => x.id !== cs.id); } continue; }
+    const data = { clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: $("#csT_" + s.id).value === "rec", month: $("#csT_" + s.id).value === "rec" ? null : $("#csM_" + s.id).value };
+    if (cs) { await updateDoc(doc(db, "clientServices", String(cs.id)), data); Object.assign(cs, data); }
+    else { const nid = nextId(S.clientServices); await putDoc("clientServices", nid, { id: nid, ...data }); S.clientServices.push({ id: nid, ...data }); }
+  }
+  closeModal(); render();
+};
+window.openClientPayment = cid => {
+  openModal(`<h2>Definir pagamento — ${esc(clientById(cid)?.name)}</h2>
+  <label>Pessoa</label><select id="cpMember">${S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
+  <label>Função (marca)</label><div>${["Captação", "Edição", "Postagem"].map(f => `<label class="chip"><input type="checkbox" class="cpRole" value="${f}" style="width:auto"> ${f}</label>`).join("")}</div>
+  <label>Quanto ganha (R$)</label><input id="cpVal" type="number" step="0.01">
+  <label>Data prevista de pagamento</label><input id="cpDate" type="date" value="${todayStr()}">
+  <button class="btn" style="width:100%" onclick="saveClientPayment(${cid})">Salvar</button>`);
+};
+window.saveClientPayment = async cid => {
+  const mid = +$("#cpMember").value; const role = [...document.querySelectorAll(".cpRole:checked")].map(x => x.value).join(", ") || null;
+  const ex = S.payments.find(p => p.clientId === cid && p.memberId === mid);
+  const data = { clientId: cid, memberId: mid, role, amountCents: money($("#cpVal").value), dueDate: $("#cpDate").value };
+  if (ex) { await updateDoc(doc(db, "clientPayments", String(ex.id)), data); Object.assign(ex, data); }
+  else { const nid = nextId(S.payments); await putDoc("clientPayments", nid, { id: nid, ...data }); S.payments.push({ id: nid, ...data }); }
+  closeModal(); render();
+};
+window.openRegisterClient = () => {
+  openModal(`<h2>Novo cliente — cadastro completo</h2>
+  <label>Nome da empresa</label><input id="rcName">
+  <label>Serviços (valor mensal em R$ — deixa vazio pra só marcar)</label>
+  ${S.catalog.map(s => `<div class="row"><span>${esc(s.name)}</span><input type="number" step="0.01" id="rc_${s.id}" style="width:120px;display:inline-block" placeholder="R$"></div>`).join("")}
+  <label>Quem vai trabalhar nela</label>
+  ${S.members.map(m => `<div class="row"><span><input type="checkbox" class="rcM" value="${m.id}" style="width:auto"> ${esc(m.name)}</span><input type="number" step="0.01" id="rcV_${m.id}" style="width:110px;display:inline-block" placeholder="R$ ganha"></div>`).join("")}
+  <label>Data prevista de pagamento</label><input id="rcDate" type="date" value="${todayStr()}">
+  <button class="btn" style="width:100%" onclick="saveRegisterClient()">Cadastrar cliente</button>`);
+};
+window.saveRegisterClient = async () => {
+  const name = $("#rcName").value.trim(); if (!name) return alert("Nome da empresa.");
+  const cid = nextId(S.clients); await putDoc("clients", cid, { id: cid, name }); S.clients.push({ id: cid, name });
+  for (const s of S.catalog) { const v = $("#rc_" + s.id).value; if (v !== "") { const nid = nextId(S.clientServices); await putDoc("clientServices", nid, { id: nid, clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: true, month: null }); S.clientServices.push({ id: nid, clientId: cid, serviceId: s.id, monthlyCents: money(v), isRecurring: true, month: null }); } }
+  for (const m of S.members) { if (document.querySelector(`.rcM[value="${m.id}"]`).checked) { const nid = nextId(S.payments); const data = { id: nid, clientId: cid, memberId: m.id, role: null, amountCents: money($("#rcV_" + m.id).value), dueDate: $("#rcDate").value }; await putDoc("clientPayments", nid, data); S.payments.push(data); } }
+  closeModal(); render();
+};
+
+// ---------- Equipe ----------
+function renderEquipe() {
+  if (!isAdmin()) { $("#app").innerHTML = `<div class="card"><p>Só a gestão vê a Equipe.</p></div>`; return; }
+  $("#app").innerHTML = `<div class="card"><h2>Equipe</h2>
+  ${S.members.map(m => `<div class="card"><div class="row"><span><b>${esc(m.name)}</b><br><span class="mut">${esc((m.services || []).join(" · "))}</span></span><span>${m.isAdmin ? '<span class="chip on">Gestão</span>' : ""}${m.canViewFinance ? '<span class="chip on">Vê o financeiro</span>' : ""}${m.isPartner ? '<span class="chip on">Sócio</span>' : ""}</span></div>
+  <button class="btn sm ghost" onclick="toggleFlag(${m.id},'isAdmin')">${m.isAdmin ? "Tirar gestão" : "Dar gestão"}</button>
+  <button class="btn sm ghost" onclick="toggleFlag(${m.id},'canViewFinance')">${m.canViewFinance ? "Tirar financeiro" : "Dar financeiro"}</button>
+  <button class="btn sm ghost" onclick="toggleFlag(${m.id},'isPartner')">${m.isPartner ? "Tirar sócio" : "Dar sócio"}</button>
+  <button class="btn sm ghost" onclick="resetPw(${m.id})">Redefinir senha</button></div>`).join("")}
+  <button class="btn" onclick="openAddMember()">+ Novo usuário</button></div>`;
+}
+window.toggleFlag = async (id, f) => {
+  const m = memberById(id); const v = !m[f];
+  if (f === "isAdmin" && !v && S.members.filter(x => x.isAdmin).length <= 1) return alert("Não dá pra tirar o último gestor.");
+  await updateDoc(doc(db, "members", String(id)), { [f]: v }); m[f] = v; render();
+};
+window.resetPw = async id => {
+  if (!confirm("Voltar a senha pra 123456 e fechar as sessões dessa pessoa?")) return;
+  await updateDoc(doc(db, "members", String(id)), { passwordHash: null, mustChangePassword: true });
+  const m = memberById(id); m.passwordHash = null; m.mustChangePassword = true; render();
+};
+window.openAddMember = () => {
+  openModal(`<h2>Novo usuário</h2><label>Nome</label><input id="amName">
+  <label>O que ele faz</label><div>${S.services.map(s => `<label class="chip"><input type="checkbox" class="amS" value="${esc(s.name)}" style="width:auto"> ${esc(s.name)}</label>`).join("")}</div>
+  <p class="mut">Começa com a senha inicial 123456.</p>
+  <button class="btn" style="width:100%" onclick="saveAddMember()">Adicionar</button>`);
+};
+window.saveAddMember = async () => {
+  const nid = nextId(S.members); const svcs = [...document.querySelectorAll(".amS:checked")].map(x => x.value);
+  const m = { id: nid, name: $("#amName").value.trim(), isAdmin: false, canViewFinance: false, isPartner: false, mustChangePassword: true, services: svcs, passwordHash: null };
+  await putDoc("members", nid, m); S.members.push(m); closeModal(); render();
+};
+window.seedFromFile = seedFromFile;
+
+// ---------- boot ----------
+(async () => {
+  try { await loadAll(); } catch (e) { console.error(e); $("#app").innerHTML = `<div class="warn">Não consegui carregar o banco do Firebase. Verifica se o Firestore foi criado e se as regras permitem leitura. Erro: ${esc(e.message)}</div>`; return; }
+  const s = session();
+  if (s) { const m = memberById(s.memberId); if (m) viewer = m; }
+  render();
+})();
