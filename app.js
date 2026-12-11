@@ -1,7 +1,7 @@
 // Nativo 360 Gestão — GitHub Pages + Firestore (external version)
 // Firebase config: public web-app config (safe to embed in the client).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, getDocs, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const firebaseConfig = {
@@ -129,7 +129,7 @@ function render() {
     ${S.members.length === 0 ? `<div class="banner">Banco vazio — é a primeira vez aqui.</div><button class="btn" onclick="seedFromFile()">Importar dados do Muse (6 usuários, 8 clientes, trabalhos e financeiro)</button><p class="mut">Depois da importação, entra como Sales com a senha 123456.</p>` : ""}</div>`;
     return;
   }
-  who.innerHTML = `Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
+  who.innerHTML = `Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="enableNotify()">🔔 Avisos</button> <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
   const allTabs = [["inicio", "🏠", "Início"], ["agenda", "📅", "Agenda"], ["calendario", "🗓️", "Calendário"], ["quadro", "▦", "Quadro"], ["financeiro", "💰", "Financeiro"], ["socios", "🤝", "Sócios"], ["clientes", "🏢", "Clientes"], ["equipe", "👥", "Equipe"]];
   const vis = allTabs.filter(([id]) => id !== "equipe" || isAdmin()).filter(([id]) => id !== "financeiro" || canFinance()).filter(([id]) => id !== "socios" || canFinance());
   tabs.innerHTML = vis.map(([id, ic, lb]) => `<button class="${tab === id ? "on" : ""}" onclick="go('${id}')"><span>${ic}</span>${lb}</button>`).join("");
@@ -288,7 +288,7 @@ window.saveJob = async (id) => {
     alert("Não salvou. Verifica tua internet, fecha e abre o app pelo Chrome ou Safari (não de dentro do WhatsApp) e tenta de novo. Erro: " + (e.code || e.message));
     return;
   }
-  closeModal(); render();
+  window.__lastSave = Date.now(); closeModal(); render();
 };
 window.delJob = async id => { if (!confirm("Excluir este trabalho?")) return; await delDoc("jobs", id); S.jobs = S.jobs.filter(x => x.id !== id); closeModal(); render(); };
 
@@ -522,6 +522,7 @@ window.seedFromFile = seedFromFile;
   const s = session();
   if (s) { const m = memberById(s.memberId); if (m) viewer = m; }
   render();
+  startRealtime();
 })();
 
 document.addEventListener("visibilitychange", async () => {
@@ -562,3 +563,47 @@ window.confirmTimePicker = () => {
   $("#fTime").value = String(pickH).padStart(2, "0") + ":" + String(pickM).padStart(2, "0");
   closeTimePicker();
 };
+
+// ---------- tempo real + avisos ----------
+const RT_COLS = [["members","members"],["clients","clients"],["services","services"],["catalogServices","catalog"],["jobs","jobs"],["clientServices","clientServices"],["clientPayments","payments"],["paymentMonths","paymentMonths"],["expenses","expenses"],["expenseMonths","expenseMonths"],["clientReceipts","receipts"],["partnerAdvances","advances"]];
+let rtReady = false, rtTimer = null;
+function startRealtime() {
+  let first = RT_COLS.length;
+  for (const [col, key] of RT_COLS) {
+    onSnapshot(collection(db, col), (snap) => {
+      const rows = snap.docs.map(d => ({ _doc: d.id, ...d.data() }));
+      if (key === "paymentMonths" || key === "expenseMonths") S[key] = Object.fromEntries(rows.map(x => [x._doc, x]));
+      else if (key === "members") S.members = rows.sort((a, b) => a.id - b.id);
+      else if (key === "clients") S.clients = rows.sort((a, b) => a.name.localeCompare(b.name));
+      else if (key === "jobs") S.jobs = rows.sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
+      else S[key] = rows;
+      if (viewer) { const m = memberById(viewer.id); if (m) viewer = m; }
+      if (first > 0) { first--; if (first === 0) rtReady = true; return; }
+      if (!rtReady || !viewer) return;
+      clearTimeout(rtTimer);
+      rtTimer = setTimeout(() => {
+        if (!$("#modal").innerHTML && !$("#picker").innerHTML) render();
+        toast("Atualizado agora ✓");
+        notifyChange();
+      }, 400);
+    }, (e) => console.warn("tempo real", col, e));
+  }
+}
+function toast(msg) {
+  let el = $("#toast");
+  if (!el) { el = document.createElement("div"); el.id = "toast"; el.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#0a8a7d;color:#fff;font-weight:800;padding:10px 18px;border-radius:999px;z-index:80;box-shadow:0 8px 24px rgba(0,0,0,.5)"; document.body.appendChild(el); }
+  el.textContent = msg; el.style.display = "block";
+  clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 2500);
+}
+window.enableNotify = async () => {
+  if (!("Notification" in window)) return alert("Este navegador não suporta avisos. Instala o app na tela inicial e tenta por lá.");
+  const p = await Notification.requestPermission();
+  alert(p === "granted" ? "Avisos ativados ✓ Quando alguém salvar algo e o app estiver em segundo plano, tu recebe um aviso." : "Avisos não ativados. Se mudou de ideia, libera nas configurações do navegador.");
+};
+function notifyChange() {
+  if (Date.now() - (window.__lastSave || 0) < 5000) return;
+  if (document.visibilityState === "visible") return;
+  if ("Notification" in window && Notification.permission === "granted") {
+    try { new Notification("Nativo 360 Gestão", { body: "Alguém atualizou os trabalhos. Abre o app pra ver.", icon: "./icon-192.png" }); } catch (e) {}
+  }
+}
