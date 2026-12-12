@@ -193,9 +193,13 @@ function renderInicio() {
   const sem = jobs.filter(j => j.date >= t && j.date <= addDays(t, 7) && !isDone(j));
   const entr = jobs.filter(isDone);
   const next = jobs.filter(j => (j.date > t || (j.date === t)) && !isDone(j)).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))[0];
-  const myPay = visiblePayments();
-  const aRec = myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? 0 : p.amountCents), 0);
-  const rec = myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? p.amountCents : 0), 0);
+  const myPay = S.payments.filter(p => p.memberId === viewer.id);
+  const partners = S.members.filter(x => x.isPartner);
+  const lucroPrev = forecast(month) - teamDue() - expDue(month);
+  const minhaParte = viewer.isPartner && partners.length ? Math.round(lucroPrev / partners.length) : 0;
+  const meusAdv = advInMonth(month).filter(a => a.memberId === viewer.id).reduce((a, x) => a + x.amountCents, 0);
+  const aRec = viewer.isPartner ? minhaParte - meusAdv : myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? 0 : p.amountCents), 0);
+  const rec = viewer.isPartner ? meusAdv : myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? p.amountCents : 0), 0);
   $("#app").innerHTML = `<div class="card"><h2>Fala, ${esc(viewer.name)}!</h2><p class="mut">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
   <div class="grid" style="margin-top:10px">
   <div class="tile"><div class="mut">Hoje</div><div class="n">${hoje.length}</div></div>
@@ -205,7 +209,7 @@ function renderInicio() {
   ${next ? `<h3>Próximo compromisso</h3>${jobRow(next, true)}` : `<p class="mut" style="margin-top:10px">Nada agendado por aqui.</p>`}
   <h3>Próximos compromissos</h3>${jobs.filter(j => !isDone(j)).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || ""))).slice(0, 10).map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}
   <h3>Meu financeiro — ${monthName(month)}</h3>
-  <div class="row"><span>A receber</span><b class="amber">${BRL(aRec)}</b></div>
+  <div class="row"><span>${viewer.isPartner ? "Minha parte prevista (a receber)" : "A receber"}</span><b class="amber">${BRL(aRec)}</b></div>
   <div class="row"><span>Já recebido</span><b class="teal">${BRL(rec)}</b></div>
   ${isAdmin() ? `<h3>Equipe hoje</h3>${S.members.map(m => `<div class="row"><span>${esc(m.name)}</span><span class="mut">${jobs.filter(j => j.date === t && j.memberIds.includes(m.id)).length} trabalho(s) hoje</span></div>`).join("")}
   <button class="btn ghost" style="margin-top:10px" onclick="seedFromFile()">Importar dados do Muse (só se o banco estiver vazio)</button>` : ""}
