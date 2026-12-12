@@ -24,7 +24,12 @@ catch (e) { console.warn("Anonymous auth not enabled yet — reads fall back to 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const BRL = c => (c == null ? "—" : (c < 0 ? "-R$ " : "R$ ") + Math.abs(c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-const money = s => Math.round(parseFloat(String(s).replace("R$", "").replace(/\./g, "").replace(",", ".")) * 100) || 0;
+const money = s => { let t = String(s ?? "").replace(/R\$/g, "").replace(/\s/g, ""); if (!t) return 0;
+  const hasDot = t.includes("."), hasComma = t.includes(",");
+  if (hasDot && hasComma) t = t.replace(/\./g, "").replace(",", ".");
+  else if (hasComma) { const parts = t.split(","); t = (parts.length === 2 && parts[1].length === 3) ? parts.join("") : t.replace(",", "."); }
+  else if (hasDot) { const parts = t.split("."); if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) t = parts.join(""); }
+  return Math.round((parseFloat(t) || 0) * 100); };
 const addDays = (ds, n) => { const d = new Date(ds + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const todayStr = () => { const d = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Fortaleza" })); return d.toISOString().slice(0, 10); };
 const curMonth = () => todayStr().slice(0, 7);
@@ -351,13 +356,17 @@ window.openReceipt = cid => {
   const r = receiptFor(cid, month) || { expectedCents: forecast(month) && 0, receivedCents: 0 };
   const exp = S.clientServices.filter(cs => cs.clientId === cid && svcInMonth(cs, month)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0);
   openModal(`<h2>Pagamento — ${esc(clientById(cid)?.name)}</h2><p class="mut">${monthName(month)} · previsto pelos serviços: ${BRL(exp)}</p>
-  <label>Quanto a empresa deve neste mês (R$)</label><input id="rExp" type="number" step="0.01" value="${((r.expectedCents || exp) / 100).toFixed(2)}">
-  <label>Quanto já pagou (R$)</label><input id="rRec" type="number" step="0.01" value="${((r.receivedCents || 0) / 100).toFixed(2)}">
+  <label>Quanto a empresa deve neste mês (R$)</label><input id="rExp" type="text" inputmode="decimal" value="${((r.expectedCents || exp) / 100).toFixed(2)}">
+  <label>Quanto já pagou (R$)</label><input id="rRec" type="text" inputmode="decimal" value="${((r.receivedCents || 0) / 100).toFixed(2)}">
   <label>Data do pagamento</label><input id="rDate" type="date" value="${r.receivedDate || ""}">
   <button class="btn" style="width:100%" onclick="saveReceipt(${cid})">Salvar</button>`);
 };
 window.saveReceipt = async cid => {
-  const data = { clientId: cid, month, expectedCents: money($("#rExp").value), receivedCents: money($("#rRec").value), receivedDate: $("#rDate").value || null };
+  const expC = money($("#rExp").value); let recC = money($("#rRec").value);
+  const atual = receiptFor(cid, month);
+  if (atual && expC > 0 && (atual.receivedCents || 0) >= expC && recC > expC) { alert("Essa empresa já está paga neste mês (" + BRL(atual.receivedCents) + "). Não dupliquei o lançamento."); return; }
+  if (expC > 0 && recC > expC) recC = expC;
+  const data = { clientId: cid, month, expectedCents: expC, receivedCents: recC, receivedDate: $("#rDate").value || null };
   await putDoc("clientReceipts", cid + "_" + month, data);
   const i = S.receipts.findIndex(r => r.clientId === cid && r.month === month); i >= 0 ? S.receipts[i] = data : S.receipts.push(data);
   closeModal(); render();
@@ -365,7 +374,7 @@ window.saveReceipt = async cid => {
 window.openExpense = () => {
   openModal(`<h2>Nova despesa</h2><label>Descrição</label><input id="eDesc" placeholder="Ex.: ChatGPT">
   <label>Categoria</label><select id="eCat"><option>ferramentas</option><option>anuncios</option><option>equipe</option><option>taxas</option><option>outros</option></select>
-  <label>Valor (R$)</label><input id="eVal" type="number" step="0.01">
+  <label>Valor (R$)</label><input id="eVal" type="text" inputmode="decimal">
   <label>Data</label><input id="eDate" type="date" value="${todayStr()}">
   <label><input type="checkbox" id="eRec" checked style="width:auto"> Recorrente (todo mês) — desmarcado = única vez</label>
   <label><input type="checkbox" id="ePaid" style="width:auto"> Já foi paga neste mês</label>
@@ -418,7 +427,7 @@ function renderSocios() {
 }
 window.openAdvance = () => {
   openModal(`<h2>Adiantamento de sócio</h2><label>Sócio</label><select id="aMember">${S.members.filter(m => m.isPartner).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
-  <label>Valor (R$)</label><input id="aVal" type="number" step="0.01"><label>Data</label><input id="aDate" type="date" value="${todayStr()}">
+  <label>Valor (R$)</label><input id="aVal" type="text" inputmode="decimal"><label>Data</label><input id="aDate" type="date" value="${todayStr()}">
   <button class="btn" style="width:100%" onclick="saveAdvance()">Salvar</button>`);
 };
 window.saveAdvance = async () => {
@@ -467,7 +476,7 @@ window.openClientServices = cid => {
   <div style="border:1px solid ${on ? "var(--teal)" : "var(--line)"};border-radius:14px;padding:12px;margin-top:12px;background:${on ? "#123b35" : "transparent"}">
     <b style="font-size:17px">${esc(s.name)}</b> ${on ? '<span class="pill">contratado</span>' : ""}
     <div style="display:flex;gap:8px;margin-top:10px">
-      <div style="flex:1"><label>Valor (R$)</label><input type="number" step="0.01" inputmode="decimal" id="cs_${s.id}" placeholder="vazio = não tem" value="${on ? (cs.monthlyCents / 100).toFixed(2) : ""}"></div>
+      <div style="flex:1"><label>Valor (R$)</label><input type="text" inputmode="decimal" inputmode="decimal" id="cs_${s.id}" placeholder="vazio = não tem" value="${on ? (cs.monthlyCents / 100).toFixed(2) : ""}"></div>
       <div style="flex:1"><label>Tipo</label><select id="csT_${s.id}" onchange="document.getElementById('csMw_${s.id}').style.display=this.value==='one'?'block':'none'"><option value="rec" ${!one ? "selected" : ""}>Recorrente</option><option value="one" ${one ? "selected" : ""}>Única vez</option></select></div>
     </div>
     <div id="csMw_${s.id}" style="display:${one ? "block" : "none"}"><label>Mês do serviço único</label><input type="month" id="csM_${s.id}" value="${cs?.month || month}"></div>
@@ -490,7 +499,7 @@ window.openClientPayment = cid => {
   openModal(`<h2>Definir pagamento — ${esc(clientById(cid)?.name)}</h2>
   <label>Pessoa</label><select id="cpMember">${S.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
   <label>Função (marca)</label><div>${["Captação", "Edição", "Postagem"].map(f => `<label class="chip"><input type="checkbox" class="cpRole" value="${f}" style="width:auto"> ${f}</label>`).join("")}</div>
-  <label>Quanto ganha (R$)</label><input id="cpVal" type="number" step="0.01">
+  <label>Quanto ganha (R$)</label><input id="cpVal" type="text" inputmode="decimal">
   <label>Data prevista de pagamento</label><input id="cpDate" type="date" value="${todayStr()}">
   <button class="btn" style="width:100%" onclick="saveClientPayment(${cid})">Salvar</button>`);
 };
@@ -507,11 +516,11 @@ window.openRegisterClient = () => {
   openModal(`<h2>Novo cliente — cadastro completo</h2>
   <label>Nome da empresa</label><input id="rcName">
   <label>Serviços (valor mensal em R$ — deixa vazio pra só marcar)</label>
-  ${S.catalog.map(s => `<div class="row"><span>${esc(s.name)}</span><span><input type="number" step="0.01" id="rc_${s.id}" style="width:100px;display:inline-block" placeholder="R$"> <select id="rcT_${s.id}" style="width:125px;display:inline-block"><option value="rec">Recorrente</option><option value="one">Única vez</option></select></span></div>`).join("")}
+  ${S.catalog.map(s => `<div class="row"><span>${esc(s.name)}</span><span><input type="text" inputmode="decimal" id="rc_${s.id}" style="width:100px;display:inline-block" placeholder="R$"> <select id="rcT_${s.id}" style="width:125px;display:inline-block"><option value="rec">Recorrente</option><option value="one">Única vez</option></select></span></div>`).join("")}
   <p class="mut">Serviço virtual de única vez (Google, Site...) já nasce como projeto na aba Projetos, com prazo e andamento.</p>
   <details><summary style="cursor:pointer;font-weight:800;color:var(--teal);margin:12px 0">Quem vai trabalhar nela / quem ganha algo (opcional)</summary>
   <p class="mut">Marca só quem ganha algo nesse cliente e quanto. Sócio no serviço único não precisa marcar — divide o lucro líquido.</p>
-  ${S.members.map(m => `<div class="row"><span><input type="checkbox" class="rcM" value="${m.id}" style="width:auto"> ${esc(m.name)}</span><input type="number" step="0.01" inputmode="decimal" id="rcV_${m.id}" style="width:110px;display:inline-block" placeholder="R$ ganha"></div>`).join("")}</details>
+  ${S.members.map(m => `<div class="row"><span><input type="checkbox" class="rcM" value="${m.id}" style="width:auto"> ${esc(m.name)}</span><input type="text" inputmode="decimal" inputmode="decimal" id="rcV_${m.id}" style="width:110px;display:inline-block" placeholder="R$ ganha"></div>`).join("")}</details>
   <label>Data prevista de pagamento</label><input id="rcDate" type="date" value="${todayStr()}">
   <button class="btn" style="width:100%" onclick="saveRegisterClient()">Cadastrar cliente</button>`);
 };
