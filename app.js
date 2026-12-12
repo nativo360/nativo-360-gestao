@@ -131,7 +131,7 @@ function render() {
     who.innerHTML = ""; tabs.innerHTML = "";
     app.innerHTML = `<div class="card"><h2>Quem é você?</h2><p class="mut">Escolhe teu nome e digita tua senha.</p>
     ${!authOk ? `<div class="banner">Login anônimo do Firebase ainda não está liberado — se der erro ao carregar, ativa “Anonymous” em Authentication no console do Firebase.</div>` : ""}
-    <div class="login-grid">${S.members.map(m => `<div class="login-card" onclick="pickMember(${m.id})"><div class="big" style="color:var(--teal)">${esc(m.name[0])}</div><b>${esc(m.name)}</b><div class="mut">${esc((m.services || []).join(" · "))}</div>${m.mustChangePassword ? `<div class="mut">trocar a senha</div>` : ""}</div>`).join("")}</div>
+    <div class="login-grid">${S.members.map(m => `<div class="login-card" onclick="pickMember(${m.id})"><div class="big" style="color:var(--teal)">${esc(m.name[0])}</div><b>${esc(m.name)}</b><div class="mut">${esc((m.services || []).join(" · "))}</div>${m.noPassword ? `<div class="mut">entrar direto</div>` : m.mustChangePassword ? `<div class="mut">trocar a senha</div>` : ""}</div>`).join("")}</div>
     <div id="loginForm"></div>
     ${S.members.length === 0 ? `<div class="banner">Banco vazio — é a primeira vez aqui.</div><button class="btn" onclick="seedFromFile()">Importar dados do Muse (6 usuários, 8 clientes, trabalhos e financeiro)</button><p class="mut">Depois da importação, entra como Sales.</p>` : ""}</div>`;
     return;
@@ -144,7 +144,9 @@ function render() {
 }
 window.go = t => { tab = t; render(); };
 window.logout = () => { viewer = null; saveSession(null); render(); };
-window.pickMember = id => {
+window.pickMember = async id => {
+  const m = memberById(id);
+  if (m?.noPassword) { viewer = m; saveSession({ memberId: id }); tab = "inicio"; render(); return; }
   $("#loginForm").innerHTML = `<div class="card" style="margin-top:12px"><h3>Entrar como ${esc(memberName(id))}</h3>
   <input type="password" id="pw" placeholder="Senha" autocomplete="current-password"><div id="loginErr" class="red"></div>
   <button class="btn" style="width:100%;margin-top:8px" onclick="submitLogin(${id})">Entrar</button></div>`;
