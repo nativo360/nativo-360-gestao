@@ -440,7 +440,7 @@ function renderClientes() {
     const total = svcs.filter(cs => svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0);
     const workers = admin ? S.payments.filter(p => p.clientId === c.id) : S.payments.filter(p => p.clientId === c.id && p.memberId === viewer.id);
     const myPay = workers[0];
-    return `<div class="card"><div class="row"><span><b>${esc(c.name)}</b>${c.payDay ? `<br><span class="mut">Pagamento dia ${esc(c.payDay)}</span>` : ""}</span>${admin ? `<b>${BRL(total)}/mês</b>` : (myPay ? `<b class="amber">${BRL(myPay.amountCents)}</b>` : "")}</div>
+    return `<div class="card"><div class="row"><span><b>${esc(c.name)}</b>${c.payDay ? `<br><span class="mut">Pagamento dia ${esc(c.payDay)}</span>` : ""}${c.notes ? `<br><span class="mut">${esc(c.notes)}</span>` : ""}</span>${admin ? `<b>${BRL(total)}/mês</b>` : (myPay ? `<b class="amber">${BRL(myPay.amountCents)}</b>` : "")}</div>
     ${svcs.map(cs => `<span class="chip">${esc(S.catalog.find(s => s.id === cs.serviceId)?.name || "?")}${admin ? ` · ${cs.monthlyCents != null ? BRL(cs.monthlyCents) : "sem valor"}` : ""} · ${cs.isRecurring ? "Recorrente" : "Única vez" + (cs.month ? " " + cs.month : "")}</span>`).join("") || '<p class="mut">Sem serviços marcados.</p>'}
     ${svcs.some(cs => !cs.isRecurring) ? '<p class="mut">Serviço único: os sócios dividem o lucro líquido em partes iguais.</p>' : ""}
     <details><summary style="cursor:pointer;font-weight:800;color:var(--teal);margin:8px 0">${admin ? "Quem ganha algo aqui (opcional)" : "Meu trabalho aqui"}</summary>${workers.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(p.role || "")}</span><b>${BRL(p.amountCents)}</b></div>`).join("") || '<p class="mut">Ninguém definido.</p>'}</details>
