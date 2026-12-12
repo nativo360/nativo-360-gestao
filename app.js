@@ -362,7 +362,9 @@ window.openReceipt = cid => {
   <button class="btn" style="width:100%" onclick="saveReceipt(${cid})">Salvar</button>`);
 };
 window.saveReceipt = async cid => {
-  const expC = money($("#rExp").value); let recC = money($("#rRec").value);
+  let expC = money($("#rExp").value); let recC = money($("#rRec").value);
+  const svcExp = S.clientServices.filter(cs => cs.clientId === cid && svcInMonth(cs, month)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0);
+  if (svcExp > 0 && expC > svcExp * 2) expC = svcExp;
   const atual = receiptFor(cid, month);
   if (atual && expC > 0 && (atual.receivedCents || 0) >= expC && recC > expC) { alert("Essa empresa já está paga neste mês (" + BRL(atual.receivedCents) + "). Não dupliquei o lançamento."); return; }
   if (expC > 0 && recC > expC) recC = expC;
