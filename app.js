@@ -64,8 +64,9 @@ const entered = m => S.receipts.filter(r => r.month === m).reduce((a, r) => a + 
 const receiptFor = (cid, m) => S.receipts.find(r => r.clientId === cid && r.month === m);
 const teamDue = () => S.payments.reduce((a, p) => a + p.amountCents, 0);
 const teamPaid = m => S.payments.filter(p => payStatus(p.id, m) === "pago").reduce((a, p) => a + p.amountCents, 0);
-const expDue = m => S.expenses.filter(e => e.isRecurring ? e.date.slice(0, 7) <= m : e.date.slice(0, 7) === m).reduce((a, e) => a + e.amountCents, 0);
-const expPaid = m => S.expenses.filter(e => expStatus(e.id, m) === "pago" && (e.isRecurring ? e.date.slice(0, 7) <= m : e.date.slice(0, 7) === m)).reduce((a, e) => a + e.amountCents, 0);
+const expInMonth = (e, m) => (e.isRecurring ? e.date.slice(0, 7) <= m && (!e.endMonth || m <= e.endMonth) : e.date.slice(0, 7) === m);
+const expDue = m => S.expenses.filter(e => expInMonth(e, m)).reduce((a, e) => a + e.amountCents, 0);
+const expPaid = m => S.expenses.filter(e => expStatus(e.id, m) === "pago" && expInMonth(e, m)).reduce((a, e) => a + e.amountCents, 0);
 const advInMonth = m => S.advances.filter(a => a.date.slice(0, 7) === m);
 const advByPartner = (mid, m) => advInMonth(m).filter(a => a.memberId === mid).reduce((a, x) => a + x.amountCents, 0);
 const splitEqual = (total, n) => { if (!n) return []; const base = Math.floor(total / n); const rem = total - base * n; return Array.from({ length: n }, (_, i) => base + (i < rem ? 1 : 0)); };
@@ -324,7 +325,7 @@ function renderFinanceiro() {
   <h3>Receita por empresa</h3>${Object.entries(byClient).map(([n, v]) => `<div class="row"><span>${esc(n)}</span><b>${BRL(v)}</b></div>`).join("") || '<p class="mut">Nada marcado.</p>'}
   <h3>Pagamentos das empresas (previsão)</h3>${S.clients.map(c => { const r = receiptFor(c.id, m); const exp = S.clientServices.filter(cs => cs.clientId === c.id && svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0); return `<div class="row"><span>${esc(c.name)}<br><span class="mut">previsto ${BRL(exp)} · recebido ${BRL(r?.receivedCents || 0)}${c.payDay ? " · dia " + esc(c.payDay) : ""}</span></span><button class="btn sm ghost" onclick="openReceipt(${c.id})">Registrar pagamento</button></div>`; }).join("")}
   <h3>Equipe — a receber / recebido (${monthName(m)})</h3>${S.payments.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(clientById(p.clientId)?.name || "")}<br><span class="mut">${esc(p.role || "")} · vence ${p.dueDate}</span></span><span><b>${BRL(p.amountCents)}</b> <button class="btn sm ${payStatus(p.id, m) === "pago" ? "" : "ghost"}" onclick="togglePay(${p.id})">${payStatus(p.id, m) === "pago" ? "Recebido ✓" : "Marcar recebido"}</button></span></div>`).join("") || '<p class="mut">Nada definido.</p>'}
-  <h3>Despesas do mês</h3>${S.expenses.filter(e => e.isRecurring ? e.date.slice(0, 7) <= m : e.date.slice(0, 7) === m).map(e => `<div class="row"><span>${esc(e.description)}<br><span class="mut">${esc(e.category || "")} · ${e.isRecurring ? "Recorrente" : "Única vez"}</span></span><span><b>${BRL(e.amountCents)}</b> <button class="btn sm ${expStatus(e.id, m) === "pago" ? "" : "ghost"}" onclick="toggleExp(${e.id})">${expStatus(e.id, m) === "pago" ? "Paga ✓" : "Marcar paga"}</button></span></div>`).join("") || '<p class="mut">Nenhuma despesa neste mês.</p>'}
+  <h3>Despesas do mês</h3>${S.expenses.filter(e => expInMonth(e, m)).map(e => `<div class="row"><span>${esc(e.description)}<br><span class="mut">${esc(e.category || "")} · ${e.isRecurring ? (e.endMonth ? "Até " + e.endMonth.split("-").reverse().join("/") : "Recorrente") : "Única vez"}</span></span><span><b>${BRL(e.amountCents)}</b> <button class="btn sm ${expStatus(e.id, m) === "pago" ? "" : "ghost"}" onclick="toggleExp(${e.id})">${expStatus(e.id, m) === "pago" ? "Paga ✓" : "Marcar paga"}</button></span></div>`).join("") || '<p class="mut">Nenhuma despesa neste mês.</p>'}
   <button class="btn ghost" onclick="openExpense()">+ Nova despesa</button></div>`;
 }
 window.togglePay = async pid => {
