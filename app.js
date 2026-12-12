@@ -41,6 +41,7 @@ const TYPE = { captacao: "Captação", edicao: "Edição", arte: "Arte", postage
 // ---------- state ----------
 let S = { members: [], clients: [], services: [], catalog: [], jobs: [], clientServices: [], payments: [], paymentMonths: {}, expenses: [], expenseMonths: {}, receipts: [], advances: [] };
 let viewer = null; // logged member
+let realViewer = null; // admin vendo como outra pessoa
 let tab = "inicio";
 let month = "2026-12"; // month with the migrated data; user can navigate
 let calMonth = "2026-12", calWeek = false;
@@ -136,14 +137,16 @@ function render() {
     ${S.members.length === 0 ? `<div class="banner">Banco vazio — é a primeira vez aqui.</div><button class="btn" onclick="seedFromFile()">Importar dados do Muse (6 usuários, 8 clientes, trabalhos e financeiro)</button><p class="mut">Depois da importação, entra como Sales.</p>` : ""}</div>`;
     return;
   }
-  who.innerHTML = `Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="enableNotify()">🔔 Avisos</button> <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
+  who.innerHTML = `${realViewer ? `<span class="pill" style="background:#7a4a00;color:#fff">👁 Vendo como ${esc(viewer.name)}</span> <button class="pill" onclick="backToMe()">Voltar pra mim (${esc(realViewer.name)})</button> ` : ""}Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="enableNotify()">🔔 Avisos</button> <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
   const allTabs = [["inicio", "🏠", "Início"], ["agenda", "📅", "Agenda"], ["calendario", "🗓️", "Calendário"], ["quadro", "▦", "Quadro"], ["projetos", "🚀", "Projetos"], ["crm", "🎯", "CRM"], ["financeiro", "💰", "Financeiro"], ["socios", "🤝", "Sócios"], ["clientes", "🏢", "Clientes"], ["equipe", "👥", "Equipe"]];
   const vis = allTabs.filter(([id]) => id !== "equipe" || isAdmin()).filter(([id]) => id !== "financeiro" || canFinance()).filter(([id]) => id !== "socios" || canFinance());
   tabs.innerHTML = vis.map(([id, ic, lb]) => `<button class="${tab === id ? "on" : ""}" onclick="go('${id}')"><span>${ic}</span>${lb}</button>`).join("");
   ({ inicio: renderInicio, agenda: renderAgenda, calendario: renderCalendario, quadro: renderQuadro, projetos: renderProjetos, crm: renderCrm, financeiro: renderFinanceiro, socios: renderSocios, clientes: renderClientes, equipe: renderEquipe }[tab] || renderInicio)();
 }
 window.go = t => { tab = t; render(); };
-window.logout = () => { viewer = null; saveSession(null); render(); };
+window.logout = () => { viewer = null; realViewer = null; saveSession(null); render(); };
+window.viewAs = id => { if (!isAdmin() && !realViewer) return; if (!realViewer) realViewer = viewer; viewer = memberById(id); tab = "inicio"; render(); };
+window.backToMe = () => { if (realViewer) { viewer = realViewer; realViewer = null; tab = "equipe"; render(); } };
 window.pickMember = async id => {
   const m = memberById(id);
   if (m?.noPassword) { viewer = m; saveSession({ memberId: id }); tab = "inicio"; render(); return; }
@@ -525,7 +528,7 @@ function renderEquipe() {
   <button class="btn sm ghost" onclick="toggleFlag(${m.id},'isAdmin')">${m.isAdmin ? "Tirar gestão" : "Dar gestão"}</button>
   <button class="btn sm ghost" onclick="toggleFlag(${m.id},'canViewFinance')">${m.canViewFinance ? "Tirar financeiro" : "Dar financeiro"}</button>
   <button class="btn sm ghost" onclick="toggleFlag(${m.id},'isPartner')">${m.isPartner ? "Tirar sócio" : "Dar sócio"}</button>
-  <button class="btn sm ghost" onclick="resetPw(${m.id})">Redefinir senha</button></div>`).join("")}
+  <button class="btn sm ghost" onclick="resetPw(${m.id})">Redefinir senha</button> <button class="btn sm" onclick="viewAs(${m.id})">👁 Ver painel dele(a)</button></div>`).join("")}
   <button class="btn" onclick="openAddMember()">+ Novo usuário</button></div>`;
 }
 window.toggleFlag = async (id, f) => {
@@ -613,7 +616,7 @@ function startRealtime() {
       else if (key === "clients") S.clients = rows.sort((a, b) => a.name.localeCompare(b.name));
       else if (key === "jobs") S.jobs = rows.sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
       else S[key] = rows;
-      if (viewer) { const m = memberById(viewer.id); if (m) viewer = m; }
+      if (viewer) { const m = memberById(viewer.id); if (m) viewer = m; } if (realViewer) { const m = memberById(realViewer.id); if (m) realViewer = m; }
       if (first > 0) { first--; if (first === 0) rtReady = true; return; }
       if (!rtReady || !viewer) return;
       clearTimeout(rtTimer);
