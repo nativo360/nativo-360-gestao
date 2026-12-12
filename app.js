@@ -305,12 +305,20 @@ function renderFinanceiro() {
   S.clientServices.filter(cs => svcInMonth(cs, m)).forEach(cs => { const n = S.catalog.find(s => s.id === cs.serviceId)?.name || "?"; bySvc[n] = (bySvc[n] || 0) + (cs.monthlyCents || 0); });
   const byClient = {};
   S.clientServices.filter(cs => svcInMonth(cs, m)).forEach(cs => { const n = clientById(cs.clientId)?.name || "?"; byClient[n] = (byClient[n] || 0) + (cs.monthlyCents || 0); });
+  const partners = S.members.filter(x => x.isPartner);
+  const lucroPrev = forecast(m) - teamDue() - expDue(m);
+  const lucroShares = splitEqual(lucroPrev, partners.length || 1);
+  const svcTotal = Object.values(bySvc).reduce((a, v) => a + v, 0);
+  const pct = v => svcTotal > 0 ? (v / svcTotal * 100).toFixed(1).replace(".", ",") + "%" : "0%";
   $("#app").innerHTML = `<div class="card"><h2>Financeiro</h2>${monthNav(m, "setMonth")}
   <div class="grid"><div class="tile"><div class="mut">Previsão do mês</div><div class="n teal">${BRL(forecast(m))}</div></div>
   <div class="tile"><div class="mut">Já entrou</div><div class="n">${BRL(entered(m))}</div></div>
   <div class="tile"><div class="mut">Equipe a receber</div><div class="n amber">${BRL(teamDue() - teamPaid(m))}</div></div>
-  <div class="tile"><div class="mut">Despesas a pagar</div><div class="n amber">${BRL(expDue(m) - expPaid(m))}</div></div></div>
-  <h3>Quanto cada serviço está dando</h3>${Object.entries(bySvc).map(([n, v]) => `<div class="row"><span>${esc(n)}</span><b>${BRL(v)}</b></div>`).join("") || '<p class="mut">Nada marcado.</p>'}
+  <div class="tile"><div class="mut">Despesas a pagar</div><div class="n amber">${BRL(expDue(m) - expPaid(m))}</div></div>
+  <div class="tile"><div class="mut">Previsão de lucro líquido</div><div class="n ${lucroPrev < 0 ? "red" : "teal"}">${BRL(lucroPrev)}</div><div class="mut">previsão menos equipe e despesas</div></div>
+  <div class="tile"><div class="mut">Previsão por sócio</div><div class="n ${lucroPrev < 0 ? "red" : "teal"}">${BRL(lucroShares[0] || 0)}</div><div class="mut">lucro dividido em ${partners.length || 1} partes iguais</div></div></div>
+  ${partners.length ? `<h3>Previsão de cada sócio</h3>${partners.map((p, i) => `<div class="row"><span>${esc(p.name)}</span><b>${BRL(lucroShares[i])}</b></div>`).join("")}` : ""}
+  <h3>Quanto cada serviço está dando</h3>${Object.entries(bySvc).sort((a, b) => b[1] - a[1]).map(([n, v]) => `<div class="row"><span>${esc(n)}<br><span class="mut">${pct(v)} do faturamento</span></span><b>${BRL(v)}</b></div>`).join("") || '<p class="mut">Nada marcado.</p>'}
   <h3>Receita por empresa</h3>${Object.entries(byClient).map(([n, v]) => `<div class="row"><span>${esc(n)}</span><b>${BRL(v)}</b></div>`).join("") || '<p class="mut">Nada marcado.</p>'}
   <h3>Pagamentos das empresas (previsão)</h3>${S.clients.map(c => { const r = receiptFor(c.id, m); const exp = S.clientServices.filter(cs => cs.clientId === c.id && svcInMonth(cs, m)).reduce((a, cs) => a + (cs.monthlyCents || 0), 0); return `<div class="row"><span>${esc(c.name)}<br><span class="mut">previsto ${BRL(exp)} · recebido ${BRL(r?.receivedCents || 0)}</span></span><button class="btn sm ghost" onclick="openReceipt(${c.id})">Registrar pagamento</button></div>`; }).join("")}
   <h3>Equipe — a receber / recebido (${monthName(m)})</h3>${S.payments.map(p => `<div class="row"><span>${esc(memberName(p.memberId))} · ${esc(clientById(p.clientId)?.name || "")}<br><span class="mut">${esc(p.role || "")} · vence ${p.dueDate}</span></span><span><b>${BRL(p.amountCents)}</b> <button class="btn sm ${payStatus(p.id, m) === "pago" ? "" : "ghost"}" onclick="togglePay(${p.id})">${payStatus(p.id, m) === "pago" ? "Recebido ✓" : "Marcar recebido"}</button></span></div>`).join("") || '<p class="mut">Nada definido.</p>'}
