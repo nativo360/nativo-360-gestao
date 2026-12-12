@@ -185,7 +185,7 @@ function jobRow(j, big) {
   return `<div class="row" onclick="openJobDetails(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
   <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
   <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div>${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a> <button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">Trocar</button>` : `<button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}</div>
-  <div>${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}</div></div>`;
+  <div>${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}<div style="margin-top:6px"><button class="btn sm ghost" onclick="event.stopPropagation();openJob(${j.id})">✏️ Alterar</button> <button class="btn sm ghost" onclick="event.stopPropagation();delJob(${j.id})">🗑 Excluir</button></div></div></div>`;
 }
 window.moveJob = async (id, dir) => {
   const j = S.jobs.find(x => x.id === id); if (!j) return;
@@ -424,18 +424,23 @@ function renderSocios() {
   <div class="row"><span><b>Resultado do mês</b></span><b class="teal" style="font-size:20px">${BRL(consTotal)}</b></div>
   <h3>Resultado de cada sócio no mês</h3>
   ${partners.map((p, i) => { const adv = advByPartner(p.id, m); return `<div class="row"><span>${esc(p.name)}</span><span>parte ${BRL(consShares[i])} · antecipou ${BRL(adv)} · <b>falta receber ${BRL(consShares[i] - adv)}</b></span></div>`; }).join("")}
-  <h3>Adiantamentos</h3>${S.advances.map(a => `<div class="row"><span>${esc(memberName(a.memberId))} · ${a.date}</span><b>${BRL(a.amountCents)}</b></div>`).join("") || '<p class="mut">Nenhum.</p>'}
+  <h3>Adiantamentos</h3>${S.advances.map(a => `<div class="row"><span>${esc(memberName(a.memberId))} · ${a.date}</span><span><b>${BRL(a.amountCents)}</b> <button class="btn sm ghost" onclick="openAdvance(${a.id})">✏️ Alterar</button> <button class="btn sm ghost" onclick="delAdvance(${a.id})">🗑 Excluir</button></span></div>`).join("") || '<p class="mut">Nenhum.</p>'}
   <button class="btn ghost" onclick="openAdvance()">+ Registrar adiantamento</button></div>`;
 }
-window.openAdvance = () => {
-  openModal(`<h2>Adiantamento de sócio</h2><label>Sócio</label><select id="aMember">${S.members.filter(m => m.isPartner).map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select>
-  <label>Valor (R$)</label><input id="aVal" type="text" inputmode="decimal"><label>Data</label><input id="aDate" type="date" value="${todayStr()}">
-  <button class="btn" style="width:100%" onclick="saveAdvance()">Salvar</button>`);
+window.openAdvance = (id) => {
+  const a = id ? S.advances.find(x => x.id === id) : null;
+  openModal(`<h2>${id ? "Alterar adiantamento" : "Adiantamento de sócio"}</h2><label>Sócio</label><select id="aMember">${S.members.filter(m => m.isPartner).map(m => `<option value="${m.id}" ${a && a.memberId === m.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
+  <label>Valor (R$)</label><input id="aVal" type="text" inputmode="decimal" value="${a ? (a.amountCents / 100).toFixed(2).replace(".", ",") : ""}"><label>Data</label><input id="aDate" type="date" value="${a ? a.date : todayStr()}">
+  <button class="btn" style="width:100%" onclick="saveAdvance(${id || 0})">Salvar</button>
+  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delAdvance(${id})">Excluir adiantamento</button>` : ""}`);
 };
-window.saveAdvance = async () => {
-  const nid = nextId(S.advances); const a = { id: nid, memberId: +$("#aMember").value, amountCents: money($("#aVal").value), date: $("#aDate").value, note: null };
-  await putDoc("partnerAdvances", nid, a); S.advances.push(a); closeModal(); render();
+window.saveAdvance = async (id) => {
+  const data = { memberId: +$("#aMember").value, amountCents: money($("#aVal").value), date: $("#aDate").value, note: null };
+  if (id) { await updateDoc(doc(db, "partnerAdvances", String(id)), data); Object.assign(S.advances.find(x => x.id === id), data); }
+  else { const nid = nextId(S.advances); await putDoc("partnerAdvances", nid, { id: nid, ...data }); upsert(S.advances, { id: nid, ...data }); }
+  closeModal(); render();
 };
+window.delAdvance = async id => { if (!confirm("Excluir este adiantamento?")) return; await delDoc("partnerAdvances", id); S.advances = S.advances.filter(x => x.id !== id); closeModal(); render(); };
 
 // ---------- Clientes ----------
 function renderClientes() {
