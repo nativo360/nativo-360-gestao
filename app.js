@@ -32,8 +32,10 @@ const monthName = m => { const [y, mo] = m.split("-").map(Number); return new Da
 const shiftMonth = (m, n) => { const [y, mo] = m.split("-").map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 async function sha256(str) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
 const hashPw = (memberId, pw) => sha256(memberId + ":" + pw);
-const STATUS = { agendado: "Agendado", captado: "Captado", editando: "Editando", revisao: "Revisão", entregue: "Entregue/Postado" };
-const FLOW = ["agendado", "captado", "editando", "revisao", "entregue"];
+const STATUS = { agendado: "Agendado", captado: "Captado", editado: "Editado", drive: "No Drive", editando: "Editado", revisao: "Editado", entregue: "No Drive" };
+const FLOW = ["agendado", "captado", "editado", "drive"];
+const normStatus = st => ({ editando: "editado", revisao: "editado", entregue: "drive" }[st] || st);
+const isDone = j => normStatus(j.status) === "drive";
 const TYPE = { captacao: "Captação", edicao: "Edição", arte: "Arte", postagem: "Postagem" };
 
 // ---------- state ----------
@@ -172,19 +174,19 @@ function jobRow(j, big) {
   return `<div class="row" onclick="openJobDetails(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
   <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
   <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div>${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a> <button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">Trocar</button>` : `<button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}</div>
-  <div>${j.status !== "entregue" ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(j.status) + 1]] || ""} →</button>` : ""}</div></div>`;
+  <div>${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}</div></div>`;
 }
 window.moveJob = async (id, dir) => {
   const j = S.jobs.find(x => x.id === id); if (!j) return;
-  const i = FLOW.indexOf(j.status) + dir; if (i < 0 || i >= FLOW.length) return;
+  const i = FLOW.indexOf(normStatus(j.status)) + dir; if (i < 0 || i >= FLOW.length) return;
   await updateDoc(doc(db, "jobs", String(id)), { status: FLOW[i] }); j.status = FLOW[i]; render();
 };
 function renderInicio() {
   const jobs = visibleJobs(); const t = todayStr();
-  const hoje = jobs.filter(j => j.date === t), atras = jobs.filter(j => j.date < t && j.status !== "entregue");
-  const sem = jobs.filter(j => j.date >= t && j.date <= addDays(t, 7) && j.status !== "entregue");
-  const entr = jobs.filter(j => j.status === "entregue");
-  const next = jobs.filter(j => (j.date > t || (j.date === t)) && j.status !== "entregue").sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))[0];
+  const hoje = jobs.filter(j => j.date === t), atras = jobs.filter(j => j.date < t && !isDone(j));
+  const sem = jobs.filter(j => j.date >= t && j.date <= addDays(t, 7) && !isDone(j));
+  const entr = jobs.filter(isDone);
+  const next = jobs.filter(j => (j.date > t || (j.date === t)) && !isDone(j)).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")))[0];
   const myPay = visiblePayments();
   const aRec = myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? 0 : p.amountCents), 0);
   const rec = myPay.reduce((a, p) => a + (payStatus(p.id, month) === "pago" ? p.amountCents : 0), 0);
@@ -193,9 +195,9 @@ function renderInicio() {
   <div class="tile"><div class="mut">Hoje</div><div class="n">${hoje.length}</div></div>
   <div class="tile"><div class="mut">Atrasados</div><div class="n red">${atras.length}</div></div>
   <div class="tile"><div class="mut">Na semana</div><div class="n">${sem.length}</div></div>
-  <div class="tile"><div class="mut">Entregues</div><div class="n teal">${entr.length}</div></div></div>
+  <div class="tile"><div class="mut">No Drive</div><div class="n teal">${entr.length}</div></div></div>
   ${next ? `<h3>Próximo compromisso</h3>${jobRow(next, true)}` : `<p class="mut" style="margin-top:10px">Nada agendado por aqui.</p>`}
-  <h3>Próximos compromissos</h3>${jobs.filter(j => j.status !== "entregue").sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || ""))).slice(0, 10).map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}
+  <h3>Próximos compromissos</h3>${jobs.filter(j => !isDone(j)).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || ""))).slice(0, 10).map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}
   <h3>Meu financeiro — ${monthName(month)}</h3>
   <div class="row"><span>A receber</span><b class="amber">${BRL(aRec)}</b></div>
   <div class="row"><span>Já recebido</span><b class="teal">${BRL(rec)}</b></div>
@@ -205,8 +207,8 @@ function renderInicio() {
 }
 function renderAgenda() {
   const jobs = visibleJobs(); const t = todayStr();
-  const hoje = jobs.filter(j => j.date === t), atr = jobs.filter(j => j.date < t && j.status !== "entregue");
-  const rest = jobs.filter(j => j.date > t && j.status !== "entregue").sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
+  const hoje = jobs.filter(j => j.date === t), atr = jobs.filter(j => j.date < t && !isDone(j));
+  const rest = jobs.filter(j => j.date > t && !isDone(j)).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
   $("#app").innerHTML = `<div class="card"><h2>Agenda</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button>
   <h3>Hoje</h3>${hoje.map(j => jobRow(j, true)).join("") || '<p class="mut">Nada hoje.</p>'}
   <h3>Atrasados</h3>${atr.map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}
@@ -233,7 +235,7 @@ window.openDay = ds => {
 };
 function renderQuadro() {
   $("#app").innerHTML = `<div class="card"><h2>Quadro</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button></div>
-  <div class="kanban">${FLOW.map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => j.status === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJobDetails(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>`).join("")}</div>`).join("")}</div>`;
+  <div class="kanban">${FLOW.slice(1).map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => normStatus(j.status) === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJobDetails(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>`).join("")}</div>`).join("")}</div>`;
 }
 
 // ---------- jobs ----------
