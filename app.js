@@ -204,7 +204,7 @@ function jobRow(j, big) {
   ${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn sm" style="background:#b7791f" onclick="event.stopPropagation();ackJob(${j.id})">👍 Estou ciente</button>` : ""}
   ${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}
   ${j.scriptUrl ? `<a class="btn sm ghost" style="text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Roteiro</a>` : `<button class="btn sm ghost" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}
-  <button class="btn sm ghost" onclick="event.stopPropagation();openJob(${j.id})">✏️ Alterar</button>
+  ${isAdmin() ? `<button class="btn sm ghost" onclick="event.stopPropagation();openJob(${j.id})">✏️ Alterar</button>` : ""}
   ${canDelete() ? `<button class="btn sm ghost" onclick="event.stopPropagation();delJob(${j.id})">🗑 Excluir</button>` : ""}
   </div></div>`;
 }
@@ -245,7 +245,7 @@ function renderAgenda() {
   const jobs = visibleJobs(); const t = todayStr();
   const hoje = jobs.filter(j => j.date === t), atr = jobs.filter(j => j.date < t && !isDone(j));
   const rest = jobs.filter(j => j.date > t && !isDone(j)).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
-  $("#app").innerHTML = `<div class="card"><h2>Agenda</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button>
+  $("#app").innerHTML = `<div class="card"><h2>Agenda</h2>${isAdmin() ? `<button class="btn" onclick="openJob()">+ Novo trabalho</button>` : ""}
   <h3>Hoje</h3>${hoje.map(j => jobRow(j, true)).join("") || '<p class="mut">Nada hoje.</p>'}
   <h3>Atrasados</h3>${atr.map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}
   <h3>Próximos</h3>${rest.map(j => jobRow(j)).join("") || '<p class="mut">Nenhum.</p>'}</div>`;
@@ -270,7 +270,7 @@ window.openDay = ds => {
   $("#dayList").innerHTML = `<h3>${ds}</h3>${dj.map(j => jobRow(j)).join("") || '<p class="mut">Nada nesse dia.</p>'}`;
 };
 function renderQuadro() {
-  $("#app").innerHTML = `<div class="card"><h2>Quadro</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button></div>
+  $("#app").innerHTML = `<div class="card"><h2>Quadro</h2>${isAdmin() ? `<button class="btn" onclick="openJob()">+ Novo trabalho</button>` : ""}</div>
   <div class="kanban">${FLOW.slice(1).map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => normStatus(j.status) === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJobDetails(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div><div class="mut">${ackLine(j)}</div>${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn sm" style="margin-top:6px;background:#b7791f" onclick="event.stopPropagation();ackJob(${j.id})">👍 Estou ciente</button>` : ""}</div>`).join("")}</div>`).join("")}</div>`;
 }
 
@@ -302,10 +302,10 @@ window.openJobDetails = (id) => {
   ${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn" style="width:100%;margin-top:10px;background:#b7791f" onclick="ackJob(${j.id});closeModal()">👍 Estou ciente desta tarefa</button>` : ""}
   ${j.notes ? `<h3>Observações</h3><p>${esc(j.notes)}</p>` : ""}
   ${j.scriptUrl ? `<a class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:14px" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener">📄 Abrir roteiro do dia</a>` : `<p class="mut" style="margin-top:14px">Sem roteiro anexado neste trabalho.</p>`}
-  <button class="btn ghost" style="width:100%;margin-top:10px" onclick="openJob(${j.id})">Editar trabalho</button>
+  ${isAdmin() ? `<button class="btn ghost" style="width:100%;margin-top:10px" onclick="openJob(${j.id})">Editar trabalho</button>` : ""}
   <button class="btn ghost" style="width:100%;margin-top:8px" onclick="closeModal()">Fechar</button>`);
 };
-window.openJob = (id) => {
+window.openJob = (id) => { if (!isAdmin()) return alert("Só a gestão pode criar ou alterar tarefa. Tu podes olhar e confirmar ciência.");
   const j = id ? S.jobs.find(x => x.id === id) : { title: "", clientId: S.clients[0]?.id, memberIds: [viewer.id], type: "captacao", status: "agendado", date: todayStr(), time: "", location: "", notes: "", scriptUrl: "" };
   if (!j) return;
   openModal(`<h2>${id ? "Editar trabalho" : "Novo trabalho"}</h2>
