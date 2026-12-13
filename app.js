@@ -180,11 +180,16 @@ window.closeModal = () => { $("#modal").innerHTML = ""; };
 window.setMonth = m => { month = m; render(); };
 window.setCalMonth = m => { calMonth = m; render(); };
 
+const ackOf = (j, mid) => (j.acks || {})[mid] || (j.acks || {})[String(mid)];
+const ackLine = j => j.memberIds.map(mid => ackOf(j, mid) ? "✅ " + esc(memberName(mid)) + " ciente" : "⏳ " + esc(memberName(mid)) + " falta confirmar").join(" · ");
+window.ackJob = async id => { const j = S.jobs.find(x => x.id === id); if (!j) return;
+  const acks = { ...(j.acks || {}), [viewer.id]: new Date().toISOString() };
+  await updateDoc(doc(db, "jobs", String(id)), { acks }); j.acks = acks; render(); };
 function jobRow(j, big) {
   const c = clientById(j.clientId);
   return `<div class="row" onclick="openJobDetails(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
   <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
-  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div>${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a> <button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">Trocar</button>` : `<button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}</div>
+  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div><div class="mut">${ackLine(j)}</div>${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn sm" style="margin-top:6px;background:#b7791f" onclick="event.stopPropagation();ackJob(${j.id})">👍 Estou ciente</button>` : ""}${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a> <button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">Trocar</button>` : `<button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}</div>
   <div>${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}<div style="margin-top:6px"><button class="btn sm ghost" onclick="event.stopPropagation();openJob(${j.id})">✏️ Alterar</button> <button class="btn sm ghost" onclick="event.stopPropagation();delJob(${j.id})">🗑 Excluir</button></div></div></div>`;
 }
 window.moveJob = async (id, dir) => {
@@ -250,7 +255,7 @@ window.openDay = ds => {
 };
 function renderQuadro() {
   $("#app").innerHTML = `<div class="card"><h2>Quadro</h2><button class="btn" onclick="openJob()">+ Novo trabalho</button></div>
-  <div class="kanban">${FLOW.slice(1).map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => normStatus(j.status) === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJobDetails(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div></div>`).join("")}</div>`).join("")}</div>`;
+  <div class="kanban">${FLOW.slice(1).map(st => `<div class="kcol"><b>${STATUS[st]}</b>${visibleJobs().filter(j => normStatus(j.status) === st).map(j => `<div class="card" style="margin-top:8px;cursor:pointer" onclick="openJobDetails(${j.id})"><b>${esc(j.title)}</b><div class="mut">${esc(clientById(j.clientId)?.name || "")} · ${j.date}</div><div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div><div class="mut">${ackLine(j)}</div>${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn sm" style="margin-top:6px;background:#b7791f" onclick="event.stopPropagation();ackJob(${j.id})">👍 Estou ciente</button>` : ""}</div>`).join("")}</div>`).join("")}</div>`;
 }
 
 // ---------- jobs ----------
@@ -277,6 +282,8 @@ window.openJobDetails = (id) => {
   <div class="row"><span>Data</span><b>${j.date}${j.time ? " às " + j.time : ""}</b></div>
   ${j.location ? `<div class="row"><span>Local</span><b>${esc(j.location)}</b></div>` : ""}
   <div class="row"><span>Quem vai</span><b>${j.memberIds.map(memberName).map(esc).join(", ")}</b></div>
+  <h3>Confirmação de ciência</h3>${j.memberIds.map(mid => `<div class="row"><span>${esc(memberName(mid))}</span><b>${ackOf(j, mid) ? "✅ Ciente em " + new Date(ackOf(j, mid)).toLocaleString("pt-BR") : "⏳ Falta confirmar"}</b></div>`).join("")}
+  ${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn" style="width:100%;margin-top:10px;background:#b7791f" onclick="ackJob(${j.id});closeModal()">👍 Estou ciente desta tarefa</button>` : ""}
   ${j.notes ? `<h3>Observações</h3><p>${esc(j.notes)}</p>` : ""}
   ${j.scriptUrl ? `<a class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:14px" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener">📄 Abrir roteiro do dia</a>` : `<p class="mut" style="margin-top:14px">Sem roteiro anexado neste trabalho.</p>`}
   <button class="btn ghost" style="width:100%;margin-top:10px" onclick="openJob(${j.id})">Editar trabalho</button>
@@ -306,7 +313,7 @@ window.saveJob = async (id) => {
   const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: normTime($("#fTime").value), location: $("#fLoc").value, notes: $("#fNotes").value || null, scriptUrl: $("#fScript").value.trim() || null };
   try {
     if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
-    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { id: nid, ...data, status: "agendado" }); upsert(S.jobs, { id: nid, ...data, status: "agendado" }); }
+    else { const nid = nextId(S.jobs); const acks = { [viewer.id]: new Date().toISOString() }; await putDoc("jobs", nid, { id: nid, ...data, status: "agendado", acks, createdBy: viewer.id }); upsert(S.jobs, { id: nid, ...data, status: "agendado", acks, createdBy: viewer.id }); }
   } catch (e) {
     alert("Não salvou. Verifica tua internet, fecha e abre o app pelo Chrome ou Safari (não de dentro do WhatsApp) e tenta de novo. Erro: " + (e.code || e.message));
     return;
