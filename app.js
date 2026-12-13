@@ -148,8 +148,9 @@ function render() {
   }
   who.innerHTML = `${realViewer ? `<span class="pill" style="background:#7a4a00;color:#fff">👁 Vendo como ${esc(viewer.name)}</span> <button class="pill" onclick="backToMe()">Voltar pra mim (${esc(realViewer.name)})</button> ` : ""}Você é <b>${esc(viewer.name)}</b> ${viewer.isAdmin ? `<span class="pill">Vê tudo</span>` : `<span class="pill">Só os teus</span>`} <button class="pill" onclick="enableNotify()">🔔 Avisos</button> <button class="pill" onclick="openPw()">Senha</button> <button class="pill" onclick="logout()">Trocar usuário</button>`;
   const allTabs = [["inicio", "🏠", "Início"], ["agenda", "📅", "Agenda"], ["calendario", "🗓️", "Calendário"], ["quadro", "▦", "Quadro"], ["projetos", "🚀", "Projetos"], ["crm", "🎯", "CRM"], ["financeiro", "💰", "Financeiro"], ["socios", "🤝", "Sócios"], ["clientes", "🏢", "Clientes"], ["equipe", "👥", "Equipe"]];
-  const vis = allTabs.filter(([id]) => id !== "equipe" || isAdmin()).filter(([id]) => id !== "financeiro" || canFinance()).filter(([id]) => id !== "socios" || canFinance());
+  const vis = allTabs.filter(([id]) => id !== "equipe" || isAdmin()).filter(([id]) => id !== "financeiro" || canFinance()).filter(([id]) => id !== "socios" || canFinance()).filter(([id]) => (id !== "projetos" && id !== "crm") || isAdmin());
   tabs.innerHTML = vis.map(([id, ic, lb]) => `<button class="${tab === id ? "on" : ""}" onclick="go('${id}')"><span>${ic}</span>${lb}</button>`).join("");
+  if ((tab === "projetos" || tab === "crm") && !isAdmin()) tab = "inicio";
   ({ inicio: renderInicio, agenda: renderAgenda, calendario: renderCalendario, quadro: renderQuadro, projetos: renderProjetos, crm: renderCrm, financeiro: renderFinanceiro, socios: renderSocios, clientes: renderClientes, equipe: renderEquipe }[tab] || renderInicio)();
 }
 window.go = t => { tab = t; render(); };
