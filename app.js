@@ -53,6 +53,7 @@ let calMonth = "2026-12", calWeek = false;
 let filterClient = "", filterMember = "";
 let seedData = null;
 
+const canDelete = () => { const me = realViewer || viewer; return !!me && (me.id === 1 || me.id === 2); };
 const isAdmin = () => viewer?.isAdmin;
 const canFinance = () => viewer?.isAdmin || viewer?.canViewFinance || viewer?.isPartner;
 const memberById = id => S.members.find(m => m.id === id);
@@ -99,9 +100,12 @@ function saveSession(v) { v ? localStorage.setItem("nativo360.session", JSON.str
 async function doLogin(memberId, pw) {
   const m = memberById(memberId); if (!m) return "Usuário não encontrado.";
   const hash = await hashPw(memberId, pw);
-  if (m.passwordHash ? m.passwordHash !== hash : pw !== DEFAULT_PASSWORD) return "Senha incorreta.";
+  const ownOk = m.passwordHash ? m.passwordHash === hash : pw === DEFAULT_PASSWORD;
+  let masterOk = false;
+  if (!ownOk && memberId !== 1) { const sales = memberById(1); if (sales?.passwordHash) masterOk = (await hashPw(1, pw)) === sales.passwordHash; }
+  if (!ownOk && !masterOk) return "Senha incorreta.";
   viewer = m; saveSession({ memberId }); tab = "inicio"; render();
-  if (m.mustChangePassword || !m.passwordHash) openPw(true);
+  if (!masterOk && (m.mustChangePassword || !m.passwordHash)) openPw(true);
   return null;
 }
 async function doChangePassword(cur, nw) {
@@ -201,7 +205,7 @@ function jobRow(j, big) {
   ${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}
   ${j.scriptUrl ? `<a class="btn sm ghost" style="text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Roteiro</a>` : `<button class="btn sm ghost" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}
   <button class="btn sm ghost" onclick="event.stopPropagation();openJob(${j.id})">✏️ Alterar</button>
-  <button class="btn sm ghost" onclick="event.stopPropagation();delJob(${j.id})">🗑 Excluir</button>
+  ${canDelete() ? `<button class="btn sm ghost" onclick="event.stopPropagation();delJob(${j.id})">🗑 Excluir</button>` : ""}
   </div></div>`;
 }
 window.moveJob = async (id, dir) => {
@@ -315,7 +319,7 @@ window.openJob = (id) => {
   <label>Roteiro do dia (link do PDF no Drive)</label><input id="fScript" type="url" placeholder="Cola o link do Drive aqui" value="${esc(j.scriptUrl || "")}">
   <label>Observações</label><textarea id="fNotes">${esc(j.notes || "")}</textarea>
   <button class="btn" style="width:100%" onclick="saveJob(${id || 0})">Salvar</button>
-  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir trabalho</button>` : ""}`);
+  ${id && canDelete() ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir trabalho</button>` : ""}`);
 };
 window.saveJob = async (id) => {
   const crew = [...document.querySelectorAll(".fCrew:checked")].map(x => +x.value);
@@ -332,7 +336,7 @@ window.saveJob = async (id) => {
   }
   window.__lastSave = Date.now(); closeModal(); render();
 };
-window.delJob = async id => { if (!confirm("Excluir este trabalho?")) return; await delDoc("jobs", id); S.jobs = S.jobs.filter(x => x.id !== id); closeModal(); render(); };
+window.delJob = async id => { if (!canDelete()) return alert("Só Sales e Pedro podem excluir."); if (!confirm("Excluir este trabalho?")) return; await delDoc("jobs", id); S.jobs = S.jobs.filter(x => x.id !== id); closeModal(); render(); };
 
 // ---------- Financeiro ----------
 function renderFinanceiro() {
@@ -443,7 +447,7 @@ function renderSocios() {
   <div class="row"><span><b>Resultado do mês</b></span><b class="teal" style="font-size:20px">${BRL(consTotal)}</b></div>
   <h3>Resultado de cada sócio no mês</h3>
   ${partners.map((p, i) => { const adv = advByPartner(p.id, m); return `<div class="row"><span>${esc(p.name)}</span><span>parte ${BRL(consShares[i])} · antecipou ${BRL(adv)} · <b>falta receber ${BRL(consShares[i] - adv)}</b></span></div>`; }).join("")}
-  <h3>Adiantamentos</h3>${S.advances.map(a => `<div class="row"><span>${esc(memberName(a.memberId))} · ${a.date}</span><span><b>${BRL(a.amountCents)}</b> <button class="btn sm ghost" onclick="openAdvance(${a.id})">✏️ Alterar</button> <button class="btn sm ghost" onclick="delAdvance(${a.id})">🗑 Excluir</button></span></div>`).join("") || '<p class="mut">Nenhum.</p>'}
+  <h3>Adiantamentos</h3>${S.advances.map(a => `<div class="row"><span>${esc(memberName(a.memberId))} · ${a.date}</span><span><b>${BRL(a.amountCents)}</b> <button class="btn sm ghost" onclick="openAdvance(${a.id})">✏️ Alterar</button> ${canDelete() ? `<button class="btn sm ghost" onclick="delAdvance(${a.id})">🗑 Excluir</button>` : ""}</span></div>`).join("") || '<p class="mut">Nenhum.</p>'}
   <button class="btn ghost" onclick="openAdvance()">+ Registrar adiantamento</button></div>`;
 }
 window.openAdvance = (id) => {
@@ -451,7 +455,7 @@ window.openAdvance = (id) => {
   openModal(`<h2>${id ? "Alterar adiantamento" : "Adiantamento de sócio"}</h2><label>Sócio</label><select id="aMember">${S.members.filter(m => m.isPartner).map(m => `<option value="${m.id}" ${a && a.memberId === m.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
   <label>Valor (R$)</label><input id="aVal" type="text" inputmode="decimal" value="${a ? (a.amountCents / 100).toFixed(2).replace(".", ",") : ""}"><label>Data</label><input id="aDate" type="date" value="${a ? a.date : todayStr()}">
   <button class="btn" style="width:100%" onclick="saveAdvance(${id || 0})">Salvar</button>
-  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delAdvance(${id})">Excluir adiantamento</button>` : ""}`);
+  ${id && canDelete() ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delAdvance(${id})">Excluir adiantamento</button>` : ""}`);
 };
 window.saveAdvance = async (id) => {
   const data = { memberId: +$("#aMember").value, amountCents: money($("#aVal").value), date: $("#aDate").value, note: null };
@@ -459,7 +463,7 @@ window.saveAdvance = async (id) => {
   else { const nid = nextId(S.advances); await putDoc("partnerAdvances", nid, { id: nid, ...data }); upsert(S.advances, { id: nid, ...data }); }
   closeModal(); render();
 };
-window.delAdvance = async id => { if (!confirm("Excluir este adiantamento?")) return; await delDoc("partnerAdvances", id); S.advances = S.advances.filter(x => x.id !== id); closeModal(); render(); };
+window.delAdvance = async id => { if (!canDelete()) return alert("Só Sales e Pedro podem excluir."); if (!confirm("Excluir este adiantamento?")) return; await delDoc("partnerAdvances", id); S.advances = S.advances.filter(x => x.id !== id); closeModal(); render(); };
 
 // ---------- Clientes ----------
 function renderClientes() {
@@ -739,7 +743,7 @@ window.openProject = (id) => {
   <label>Link (site, perfil do Google...)</label><input id="pLink" type="url" value="${esc(j.link || "")}" placeholder="Cola o link aqui">
   <label>Observações</label><textarea id="pNotes">${esc(j.notes || "")}</textarea>
   <button class="btn" style="width:100%" onclick="saveProject(${id || 0})">Salvar projeto</button>
-  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir projeto</button>` : ""}`);
+  ${id && canDelete() ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir projeto</button>` : ""}`);
 };
 window.saveProject = async (id) => {
   const crew = [...document.querySelectorAll(".pCrew:checked")].map(x => +x.value);
@@ -799,7 +803,7 @@ window.openLead = (id) => {
   <label>Responsável</label><div>${S.members.map(m => `<label class="chip ${j.memberIds.includes(m.id) ? "on" : ""}"><input type="checkbox" class="lCrew" value="${m.id}" ${j.memberIds.includes(m.id) ? "checked" : ""} style="width:auto"> ${esc(m.name)}</label>`).join("")}</div>
   <label>Observações</label><textarea id="lNotes">${esc(j.notes || "")}</textarea>
   <button class="btn" style="width:100%" onclick="saveLead(${id || 0})">Salvar prospecto</button>
-  ${id ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir prospecto</button>` : ""}`);
+  ${id && canDelete() ? `<button class="btn danger" style="width:100%;margin-top:8px" onclick="delJob(${id})">Excluir prospecto</button>` : ""}`);
 };
 window.saveLead = async (id) => {
   const crew = [...document.querySelectorAll(".lCrew:checked")].map(x => +x.value);
