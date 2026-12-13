@@ -187,10 +187,22 @@ window.ackJob = async id => { const j = S.jobs.find(x => x.id === id); if (!j) r
   await updateDoc(doc(db, "jobs", String(id)), { acks }); j.acks = acks; render(); };
 function jobRow(j, big) {
   const c = clientById(j.clientId);
-  return `<div class="row" onclick="openJobDetails(${j.id})" style="cursor:pointer;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border:1px solid var(--teal);border-radius:12px;padding:12px" : ""}">
-  <div><b>${esc(j.title)}</b> <span class="st ${j.status}">${STATUS[j.status]}</span><div class="mut">${esc(c?.name || "")} · ${TYPE[j.type] || j.type} · ${j.date}${j.time ? " " + j.time : ""}${j.location ? " · " + esc(j.location) : ""}</div>
-  <div class="mut">${j.memberIds.map(memberName).map(esc).join(", ")}</div><div class="mut">${ackLine(j)}</div>${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn sm" style="margin-top:6px;background:#b7791f" onclick="event.stopPropagation();ackJob(${j.id})">👍 Estou ciente</button>` : ""}${j.scriptUrl ? `<a class="btn sm ghost" style="display:inline-block;margin-top:6px;text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Abrir roteiro</a> <button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">Trocar</button>` : `<button class="btn sm ghost" style="margin-top:6px" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}</div>
-  <div>${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}<div style="margin-top:6px"><button class="btn sm ghost" onclick="event.stopPropagation();openJob(${j.id})">✏️ Alterar</button> <button class="btn sm ghost" onclick="event.stopPropagation();delJob(${j.id})">🗑 Excluir</button></div></div></div>`;
+  const loc = j.location ? (/^https?:\/\//.test(j.location)
+    ? `<a href="${esc(j.location)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:var(--teal);font-weight:700">📍 Abrir no mapa</a>`
+    : esc(j.location)) : "";
+  return `<div onclick="openJobDetails(${j.id})" style="cursor:pointer;border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px;${big ? "background:linear-gradient(135deg,#14524a,#1e2f28);border-color:var(--teal)" : "background:rgba(255,255,255,.03)"}">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><b style="font-size:17px">${esc(j.title)}</b><span class="st ${j.status}">${STATUS[j.status]}</span></div>
+  <div class="mut" style="margin-top:4px">${esc(c?.name || "")} · ${TYPE[j.type] || j.type}</div>
+  <div class="mut">🗓 ${j.date.split("-").reverse().join("/")}${j.time ? " às " + j.time : ""}${loc ? " · " + loc : ""}</div>
+  <div class="mut">👥 ${j.memberIds.map(memberName).map(esc).join(", ")}</div>
+  <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">${j.memberIds.map(mid => `<span class="chip ${ackOf(j, mid) ? "on" : ""}">${ackOf(j, mid) ? "✅" : "⏳"} ${esc(memberName(mid))}${ackOf(j, mid) ? " ciente" : " falta confirmar"}</span>`).join("")}</div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+  ${j.memberIds.includes(viewer.id) && !ackOf(j, viewer.id) ? `<button class="btn sm" style="background:#b7791f" onclick="event.stopPropagation();ackJob(${j.id})">👍 Estou ciente</button>` : ""}
+  ${!isDone(j) ? `<button class="btn sm" onclick="event.stopPropagation();moveJob(${j.id},1)">${STATUS[FLOW[FLOW.indexOf(normStatus(j.status)) + 1]] || ""} →</button>` : ""}
+  ${j.scriptUrl ? `<a class="btn sm ghost" style="text-decoration:none" href="${esc(j.scriptUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 Roteiro</a>` : `<button class="btn sm ghost" onclick="event.stopPropagation();openScript(${j.id})">+ Roteiro</button>`}
+  <button class="btn sm ghost" onclick="event.stopPropagation();openJob(${j.id})">✏️ Alterar</button>
+  <button class="btn sm ghost" onclick="event.stopPropagation();delJob(${j.id})">🗑 Excluir</button>
+  </div></div>`;
 }
 window.moveJob = async (id, dir) => {
   const j = S.jobs.find(x => x.id === id); if (!j) return;
