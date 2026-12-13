@@ -79,7 +79,7 @@ const splitEqual = (total, n) => { if (!n) return []; const base = Math.floor(to
 
 // ---------- firestore IO ----------
 async function loadAll() {
-  const get = async (col) => { const s = await getDocs(collection(db, col)); return s.docs.map(d => ({ _doc: d.id, ...d.data() })); };
+  const get = async (col) => { const s = await getDocs(collection(db, col)); return s.docs.map(d => ({ _doc: d.id, id: isNaN(+d.id) ? undefined : +d.id, ...d.data() })); };
   const [members, clients, services, catalog, jobs, cs, pay, pm, exp, em, rec, adv] = await Promise.all([
     get("members"), get("clients"), get("services"), get("catalogServices"), get("jobs"),
     get("clientServices"), get("clientPayments"), get("paymentMonths"), get("expenses"),
@@ -91,7 +91,7 @@ async function loadAll() {
 }
 const putDoc = (col, id, data) => setDoc(doc(db, col, String(id)), data);
 const delDoc = (col, id) => deleteDoc(doc(db, col, String(id)));
-const nextId = arr => (arr.reduce((a, x) => Math.max(a, x.id || 0), 0) + 1);
+const nextId = arr => (arr.reduce((a, x) => Math.max(a, x.id || +x._doc || 0), 0) + 1);
 
 // ---------- login / session ----------
 function session() { try { return JSON.parse(localStorage.getItem("nativo360.session") || "null"); } catch { return null; } }
@@ -306,7 +306,7 @@ window.saveJob = async (id) => {
   const data = { title: $("#fTitle").value, clientId: +$("#fClient").value, memberIds: crew, type: $("#fType").value, date: $("#fDate").value, time: normTime($("#fTime").value), location: $("#fLoc").value, notes: $("#fNotes").value || null, scriptUrl: $("#fScript").value.trim() || null };
   try {
     if (id) { await updateDoc(doc(db, "jobs", String(id)), data); Object.assign(S.jobs.find(x => x.id === id), data); }
-    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { ...data, status: "agendado" }); upsert(S.jobs, { id: nid, ...data, status: "agendado" }); }
+    else { const nid = nextId(S.jobs); await putDoc("jobs", nid, { id: nid, ...data, status: "agendado" }); upsert(S.jobs, { id: nid, ...data, status: "agendado" }); }
   } catch (e) {
     alert("Não salvou. Verifica tua internet, fecha e abre o app pelo Chrome ou Safari (não de dentro do WhatsApp) e tenta de novo. Erro: " + (e.code || e.message));
     return;
@@ -630,7 +630,7 @@ function startRealtime() {
   let first = RT_COLS.length;
   for (const [col, key] of RT_COLS) {
     onSnapshot(collection(db, col), (snap) => {
-      const rows = [...new Map(snap.docs.map(d => { const r = { _doc: d.id, ...d.data() }; return [r.id ?? r._doc, r]; })).values()];
+      const rows = [...new Map(snap.docs.map(d => { const r = { _doc: d.id, id: isNaN(+d.id) ? undefined : +d.id, ...d.data() }; return [r.id ?? r._doc, r]; })).values()];
       if (key === "paymentMonths" || key === "expenseMonths") S[key] = Object.fromEntries(rows.map(x => [x._doc, x]));
       else if (key === "members") S.members = rows.sort((a, b) => a.id - b.id);
       else if (key === "clients") S.clients = rows.sort((a, b) => a.name.localeCompare(b.name));
